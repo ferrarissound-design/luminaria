@@ -121,7 +121,7 @@ function update(dt){
   let dz=key('KeyW','ArrowUp')-key('KeyS','ArrowDown')+jy
   const length=Math.hypot(dx,dz),fast=running||key('ShiftLeft','ShiftRight')
   const direction=yaw-Math.atan2(dx,dz)
-  speed=T.MathUtils.damp(speed,Math.min(length,1)*(fast?6.9:3.28),16,dt)
+  speed=T.MathUtils.damp(speed,Math.min(length,1)*(fast?4.65:1.86),16,dt)
   if(length>.03)heading=direction
   let oldX=p.x,oldZ=p.z
   const distance=speed*dt
@@ -132,8 +132,9 @@ function update(dt){
   const actual=Math.hypot(p.x-oldX,p.z-oldZ)
   step+=actual*(fast?2.35:3.07)
   let delta=heading-hero.rotation.y
-  hero.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-15*dt))
-  animateHero(t,dt,actual/dt,step)
+  const turn=Math.atan2(Math.sin(delta),Math.cos(delta))
+  hero.rotation.y+=turn*(1-Math.exp(-15*dt))
+  animateHero(t,dt,actual/dt,step,T.MathUtils.clamp(turn,-1,1))
   title(p.x,p.z)
   $('rose').setAttribute('transform','rotate('+yaw*180/pi+')')
   // Follow the character and shorten the camera boom at walls.

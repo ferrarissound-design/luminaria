@@ -2,7 +2,7 @@ import * as T from 'three'
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
 import {DRACOLoader,DRACO_GLTF_CONFIG} from 'three/addons/loaders/DRACOLoader.js'
 import {V,pi,tau,scene,physical,simple,halo} from './render.js'
-import {paint} from './art.js'
+import {aureliaRig} from './aurelia.js'
 const group=(parent,x=0,y=0,z=0)=>{
   const g=new T.Group();g.position.set(x,y,z);parent.add(g);return g
 }
@@ -12,7 +12,7 @@ shadow.rotation.x=-pi/2;shadow.position.y=.024;model.add(shadow)
 const soft=new T.HemisphereLight(0xfffffa,0xffe8cd,1.1)
 soft.layers.set(1);scene.add(soft);model.layers.enable(1)
 const pose=[],flow=[]
-let mixer,idle,walk,running,current
+let mixer,idle,walk,running,current,animateRig
 const pick=(clips,re)=>clips.find(c=>re.test(c.name))
 async function loadFile(buf){
   const draco=new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG)
@@ -26,11 +26,12 @@ async function loadFile(buf){
   try{gltf=await new GLTFLoader(manager).setDRACOLoader(draco).parseAsync(buf,'./')}
   finally{draco.dispose()}
   let mesh=gltf.scene
+  const rig=gltf.animations.length?null:aureliaRig(mesh)
   const range=new T.Box3().setFromObject(mesh,true)
-  const size=range.getSize(new V()),center=range.getCenter(new V()),scale=1.77/size.y
+  const size=range.getSize(new V()),center=range.getCenter(new V()),scale=rig?1:1.77/size.y
   if(!isFinite(scale))throw Error('Empty model')
   mesh.scale.multiplyScalar(scale)
-  mesh.position.sub(new V(center.x,range.min.y,center.z).multiplyScalar(scale))
+  if(!rig)mesh.position.sub(new V(center.x,range.min.y,center.z).multiplyScalar(scale))
   const materials=new Set()
   body.traverse(o=>{
     o.geometry?.dispose()
@@ -40,6 +41,8 @@ async function loadFile(buf){
     for(const value of Object.values(mat))if(value?.isTexture)value.dispose()
     mat.dispose()
   }
+  animateRig=rig
+  body.position.set(0,0,0);body.rotation.set(0,0,0)
   body.clear();pose.length=flow.length=0;current=null
   let pivot=group(body);pivot.rotation.y=pi;pivot.add(mesh)
   mixer=new T.AnimationMixer(mesh)
@@ -47,13 +50,18 @@ async function loadFile(buf){
   idle=clip(/idle|stand|breath/i);walk=clip(/walk|move/i);running=clip(/run|sprint/i)
   mesh.traverse(o=>{
     if(o.isMesh){o.castShadow=true;o.frustumCulled=false}
-    if(!o.isBone)return
+    if(rig&&o.isMesh){
+      const m=o.material
+      m.emissiveMap=m.map
+      m.emissive.setScalar(m.name==='Gilt'?.62:m.name==='Crystal'?.42:.24)
+    }
+    if(rig||!o.isBone)return
     const n=o.name.toLowerCase(),side=/left|[._-]l$/.test(n)?1:-1
     if(/hair|ribbon|skirt|cape|cloth/.test(n))flow.push([o,side,1])
     if(/upperleg|thigh|upleg|upperarm|leftarm|rightarm/.test(n))pose.push([o,side*(n.includes('arm')?-1:1),0])
     if(/lowerleg|calf|shin/.test(n))pose.push([o,side,1])
   })
-  console.info('Aurelia loaded',gltf.animations.map(a=>a.name))
+  console.info('Character loaded',rig?'Aurelia procedural rig':gltf.animations.map(a=>a.name))
 }
 function substitute(){
   const white=physical(0xfffcf6,{roughness:.6,emissive:0x393145}),black=physical(0x161428,{roughness:.45,emissive:0x060617})
@@ -177,7 +185,8 @@ export async function character(){
   model.traverse(o=>o.layers.enable(1))
   return model
 }
-export function animateHero(t,dt,speed,phase){
+export function animateHero(t,dt,speed,phase,turn=0){
+  if(animateRig)return animateRig(t,dt,speed,turn)
   const action=speed>4?running||walk:speed>.1?walk||running:idle
   if(current!==action){
     current?.fadeOut(.2);action?.reset().fadeIn(.2).play();current=action
