@@ -23,7 +23,12 @@ export const mats={},surfaces=[],lights=[]
 const loader=new T.TextureLoader(), ktx=new KTX2Loader().detectSupport(renderer)
 async function load(name,color=true){
   let compressed=/^(pave|stone|roof)N?$/.test(name)
-  let t=await (compressed?ktx:loader).loadAsync('./art/'+name+(compressed?'.ktx2':'.webp'))
+  let t
+  if(compressed&&!window.luminariaAssets){
+    try { t=await ktx.loadAsync('./art/'+name+'.ktx2') }
+    catch { console.warn('Using WebP texture:',name) }
+  }
+  if(!t)t=await loader.loadAsync(window.luminariaAssets?.[name] || (compressed?'./compat/':'./art/')+name+'.webp')
   t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4
   t.colorSpace=color?T.SRGBColorSpace:T.NoColorSpace
   return t

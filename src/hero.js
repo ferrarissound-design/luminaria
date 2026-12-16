@@ -176,7 +176,7 @@ export async function replaceHero(bytes){
 }
 export async function character(){
   try{
-    let r=await fetch('./Aurelia.glb')
+    let r=await fetch(window.luminariaAssets?.model || './Aurelia.glb')
     if(!r.ok||r.headers.get('content-type')?.includes('text/html'))throw Error('GLB not present')
     await loadFile(await r.arrayBuffer())
   }catch(err){

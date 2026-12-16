@@ -189,5 +189,5 @@ try{
   $('loading').style.opacity=0
   setTimeout(()=>$('loading').remove(),600)
 }catch(e){
-  console.error(e);$('loading').querySelector('p').textContent='読み込めませんでした。WebGL 2 と通信環境をご確認ください。'
+  console.error(e);window.showGameError('読み込めませんでした。WebGL 2 と通信環境をご確認ください。')
 }
