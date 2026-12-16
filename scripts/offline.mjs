@@ -13,6 +13,7 @@ page=page.replace(/<script type="module"[^>]+src="\.\/([^"]+)"><\/script>/,(_,pa
   '<script>window.luminariaAssets='+JSON.stringify(assets)+'</script><script type="module">'+
   read(path).toString().replace(/<\/script/gi,'<\\/script')+'</script>')
 page=page.replaceAll('./star.svg',data('star.svg','image/svg+xml'))
+page=page.replace('./apple-touch-icon.png',data('apple-touch-icon.png','image/png'))
 for(const name of ['portrait','city']){
   page=page.replace('./compat/'+name+'.jpg',data('compat/'+name+'.jpg','image/jpeg'))
 }

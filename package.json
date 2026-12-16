@@ -7,7 +7,8 @@
     "build": "vite build --base=./",
     "preview": "vite preview",
     "test": "node --test",
-    "offline": "npm run build && node scripts/offline.mjs"
+    "offline": "npm run build && node scripts/offline.mjs",
+    "pages": "npm run build && node scripts/pages.mjs"
   },
   "repository": {
     "type": "git",

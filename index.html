@@ -1,9 +1,15 @@
 <!doctype html>
 <html lang="ja"><head>
+<base href="./public/">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#11162a"><link rel="icon" href="./star.svg">
+<meta name="apple-mobile-web-app-title" content="Luminaria">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <title>Luminaria ｜ 魔法と時計塔の王都</title>
-<link rel="stylesheet" href="/src/style.css">
+  <script type="module" crossorigin src="../pages-assets/index-Dbmw0DD5.js"></script>
+  <link rel="stylesheet" crossorigin href="../pages-assets/index-BRqX_WbO.css">
 </head><body>
 <canvas id="world" aria-label="王都ルミナリアの3D探索"></canvas>
 <div id="hud">
@@ -49,9 +55,8 @@
     if(!e.message&&e.target?.tagName!=='SCRIPT')return
     window.showGameError('起動できませんでした。Safari または Chrome で開いてください。')
   },true)
-  if(!document.createElement('canvas').getContext('webgl2')){
+  if(!window.WebGL2RenderingContext){
     window.showGameError('この画面では WebGL 2 が使えません。Safari または Chrome で開いてください。')
   }
   setTimeout(()=>{if(document.getElementById('status')&&!document.querySelector('#status.failed'))window.showGameError('読み込みに時間がかかっています。通信環境をご確認ください。')},45000)
-</script>
-<script type="module" src="/src/main.js"></script></body></html>
+</script></body></html>

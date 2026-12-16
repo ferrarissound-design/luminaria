@@ -1,5 +1,7 @@
 # Luminaria ｜ 魔法と時計塔の王都
 
+[Safariで王都を探索する](https://ferrarissound-design.github.io/luminaria/)
+
 Three.js と WebGL 2 で王都の街路を散策する三人称視点のデモです。主人公以外の人物はいません。探索範囲は屋外の街区です。王城は遠景で、建物内部や城内には入れません。
 
 ![夕暮れの時計塔広場と Aurelia](public/compat/city.jpg)
@@ -14,6 +16,12 @@ npm run dev
 ```
 
 配布用には `npm run build` を実行し、`dist/` 全体を HTTP(S) で配信します。手元での確認には `npm run preview` を使えます。
+
+### GitHub Pages
+
+`main` のルートが配信元です。編集対象は `game/index.html`、`src/`、`public/` です。更新時は `npm run pages` でルートの `index.html` と `pages-assets/` を生成し、ソースの変更と一緒にコミットしてください。Aurelia とテクスチャは `public/` から配信します。
+
+iPhone では Safari の共有メニューから「ホーム画面に追加」を選ぶと、アイコンから直接起動できます。
 
 ### 単体ファイル版
 
