@@ -4,7 +4,7 @@ import {city,animateCity,ground,open,walls,walkHeight,canWalk,support,ceiling,gu
 import {character,animateHero,replaceHero} from './hero.js'
 import {ambience,sound,actionSound,prepareSounds} from './audio.js'
 import {Combat} from './combat.js'
-import {ashguards} from './ashguard.js'
+import {enemies} from './ashguard.js'
 import {effects} from './effects.js'
 import {Player} from './action.js'
 const $=id=>document.getElementById(id),dialog=document.querySelector('dialog')
@@ -17,7 +17,7 @@ const places=[
 ]
 const player=new Player(),world={canWalk,walkHeight,support,ceiling}
 const combat=world.combat=new Combat({ground,passable:guardPath,onCombat})
-let drawGuards,damageUntil=0
+let drawEnemies,damageUntil=0
 let hero,yaw,pitch,running=false,stick=null,drag=null,jx=0,jy=0,step=0
 let fx,autoView=true,jumpFollow=0,shake=0
 let last=0,t=0,scale=1,elapsed=0,frames=0,resizePending=true
@@ -83,7 +83,7 @@ function defeated(){
   resetInput()
   $('options').hidden=$('atlas').hidden=$('controls').hidden=$('close').hidden=true
   $('defeat').hidden=false
-  $('defeatedCount').textContent='倒した骸骨剣士　'+combat.kills+' 体'
+  $('defeatedCount').textContent='倒した敵　'+combat.kills+' 体'
   dialog.showModal()
 }
 function actionInput(){
@@ -210,7 +210,7 @@ function onCombat(kind,g){
   if(kind==='wound'||kind==='kill'){
     // Contact is on the near side of the armour, clear of the skinned mesh.
     const offset=Math.min(.5,.28/Math.max(distance,.01))
-    fx.trigger(kind,g.x+(player.x-g.x)*offset,g.floor+(player.impact?.56:1.23),g.z+(player.z-g.z)*offset)
+    fx.trigger(kind,g.x+(player.x-g.x)*offset,g.floor+(player.impact?.56:g.hound?.88:1.23),g.z+(player.z-g.z)*offset)
     shake=player.combo===3?.066:.035
   }else if(kind==='hurt'){
     damageUntil=t+.42;shake=.063
@@ -255,7 +255,17 @@ function update(dt){
   hero.rotation.y=player.facing
   animateHero(t,dt,player.travel/dt,step,T.MathUtils.clamp(turn,-1,1),player)
   updateHUD()
-  if(autoView&&(move||player.combo||player.dashing||player.jumps))pitch=T.MathUtils.damp(pitch,-.046,4,dt)
+  // A low enemy directly ahead can disappear behind Vesper's shoulders.
+  // Only raise the automatic view. Touch-dragged cameras remain under player control.
+  if(autoView){
+    const ambush=combat.guards.some(g=>{
+      if(!g.hound||(!g.alert&&g.state!=='rise'))return false
+      const x=p.x-g.x,z=p.z-g.z,d=Math.hypot(x,z)
+      return d<6&&x*Math.sin(yaw)+z*Math.cos(yaw)>.87*d
+    })
+    if(ambush||move||player.combo||player.dashing||player.jumps)
+      pitch=T.MathUtils.damp(pitch,ambush?-.39:-.046,4,dt)
+  }
   title(p.x,p.z)
   $('rose').setAttribute('transform','rotate('+yaw*180/pi+')')
   // Follow the character and shorten the camera boom at walls.
@@ -273,7 +283,7 @@ function update(dt){
   camera.position.set(cx,cy,cz)
   const correction=boom<4.9?Math.atan2(eye-.96,boom)-.15:0
   camera.rotation.set(pitch-correction,yaw,0,'YXZ')
-  drawGuards(combat.guards,player,t,!hud.hidden)
+  drawEnemies(combat.guards,player,t,!hud.hidden)
   fx.update(t,dt,player)
   ambience(p.x,p.z)
 }
@@ -301,7 +311,7 @@ function frame(ms){
 try{
   prepareSounds()
   await resources();city()
-  ;[hero,drawGuards]=await Promise.all([character(),ashguards()])
+  ;[hero,drawEnemies]=await Promise.all([character(),enemies()])
   fx=effects(hero)
   camera.layers.enable(1)
   interfaceSetup();moveTo(places[0])

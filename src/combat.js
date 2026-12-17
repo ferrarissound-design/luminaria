@@ -10,6 +10,15 @@ export const routes=[
   [-57,34, -56,54], [-81,-2, -79,-30]
 ]
 
+// Flat, walkable pockets of shade clear of the seven travel destinations.
+export const lairs=[
+  [-4,38], [4,58], [-16,16], [-43,37], [-63,23], [-62.5,-40.5], [-80,-66],
+  [-5,-10], [5,-34], [-6,-66], [5,-102], [25,32], [23,-38],
+  [47,1], [48,-68], [58.5,-43], [63,38]
+]
+export const riseTime=.94, sinkTime=.78, leapTime=.24, leapRange=2.85
+export const targetable=g=>g.hp>0&&g.state!=='shadow'&&g.state!=='rise'&&g.state!=='sink'
+
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
 const angle=(a,b)=>Math.atan2(b.x-a.x,b.z-a.z)
 const front=(a,b,yaw)=>Math.sin(yaw)*(b.x-a.x)+Math.cos(yaw)*(b.z-a.z)
@@ -23,12 +32,13 @@ export const windup=.68, followThrough=.86
 function guard([x,z,u,v],i){
   const end={x:u,z:v}
   return {x,z,path:[{x,z},end],next:1,yaw:Math.atan2(u-x,v-z),state:'patrol',
-    hp:100,lastHit:-1,phase:i*2.34,speed:0,scan:i*.013,delay:0,
+    hp:100,maxHP:100,lastHit:-1,phase:i*2.34,speed:0,scan:i*.013,delay:0,
     trail:[],seen:null,alert:false,lost:0,stun:0,flash:0,pace:.86+i%4*.085}
 }
 
 export class Combat {
-  constructor(world,paths=routes){
+  constructor(world,paths=routes,dens=paths===routes?lairs:[]){
+    this.dens=dens
     this.world=world
     this.onCombat=world.onCombat||(()=>{})
     this.paths=paths
@@ -36,6 +46,10 @@ export class Combat {
   }
   reset(){
     this.guards=this.paths.map(guard)
+    for(const [i,[x,z]] of this.dens.entries()){
+      const h=guard([x,z,x,z],i)
+      this.guards.push({...h,hound:true,state:'shadow',hp:64,maxHP:64,scan:0})
+    }
     for(const g of this.guards)g.floor=this.world.ground(g.x,g.z)
     this.hp=100;this.invincible=1.4;this.healDelay=0;this.kills=0
   }
@@ -52,7 +66,7 @@ export class Combat {
   target(p){
     let best=null,range=3.1
     for(const g of this.guards){
-      if(g.hp<=0)continue
+      if(!targetable(g))continue
       const d=distance(g,p)
       if(d<range&&this.clear(g,p)){range=d;best=g}
     }
@@ -74,16 +88,16 @@ export class Combat {
     const step=Math.min(d-stop,speed*dt)
     const x=g.x+(to.x-g.x)*step/d,z=g.z+(to.z-g.z)*step/d
     if(g.state!=='patrol'&&!this.world.passable(x,z))return
-    if(g.state==='chase'){
+    if(g.state==='chase'||g.state==='leap'){
       for(const other of this.guards){
-        if(other===g||other.hp<=0||Math.abs(other.x-x)>1||Math.abs(other.z-z)>1)continue
+        if(other===g||!targetable(other)||Math.abs(other.x-x)>1||Math.abs(other.z-z)>1)continue
         const next=Math.hypot(x-other.x,z-other.z)
         if(next<.85&&next<distance(g,other))return
       }
     }
     g.x=x;g.z=z;g.floor=this.world.ground(x,z)
     g.speed=step/dt
-    g.phase+=step*(speed>3?3.03:4.35)
+    g.phase+=step*(g.hound?4.1:speed>3?3.03:4.35)
   }
   hit(g,p,event){
     this.engage(g,p,event)
@@ -94,16 +108,36 @@ export class Combat {
     if(!g.hp){g.alert=false;g.delay=1.05;this.kills++}
     event(g.hp?'wound':'kill',g)
   }
+  // Keep hidden hounds outside targeting, damage and separation checks.
+  shadow(g,p,d,dt,event){
+    if(g.state==='shadow'){
+      if(d<4.95&&this.clear(g,p)){
+        g.yaw=angle(g,p);g.state='rise';g.delay=riseTime
+        event('awaken',g)
+      }
+    }else if(g.state==='rise'){
+      turn(g,angle(g,p),dt)
+      if(!g.delay){
+        if(d>11||!this.clear(g,p)){g.state='sink';g.delay=sinkTime;return}
+        g.trail=[point(g)];g.alert=true;g.state='chase'
+        g.lost=0;g.seen=point(p);g.scan=0
+      }
+    }else if(!g.delay)g.state='shadow'
+  }
   tick(dt,p,event=this.onCombat){
     if(this.hp<=0)return
     this.invincible=Math.max(0,this.invincible-dt)
     this.healDelay=Math.max(0,this.healDelay-dt)
     let fighting=false
     for(const g of this.guards){
-      if(g.state==='windup'&&g.delay>.17&&g.delay-dt<=.17)event('swipe',g)
+      if(g.state==='windup'&&g.delay>.17&&g.delay-dt<=.17)event(g.hound?'snarl':'swipe',g)
       g.speed=0;g.delay=Math.max(0,g.delay-dt);g.flash=Math.max(0,g.flash-dt)
       if(g.hp<=0)continue
       const d=distance(g,p),height=p.floor+p.height-g.floor
+      if(!targetable(g)){
+        this.shadow(g,p,d,dt,event)
+        continue
+      }
       const slash=p.striking&&p.serial!==g.lastHit&&d<2.4&&
         (d<.8||front(p,g,p.heading)<-.18*d)
       if((slash||p.impact&&d<3.2)&&Math.abs(height)<1.45&&this.clear(g,p))this.hit(g,p,event)
@@ -111,7 +145,7 @@ export class Combat {
       g.scan-=dt
       if(g.scan<=0){
         g.scan=.12
-        const sees=d<2.7||d<10.5&&front(g,p,g.yaw)>d*.27
+        const sees=g.hound?d<4.95:d<2.7||d<10.5&&front(g,p,g.yaw)>d*.27
         if((g.alert?d<14:sees)&&this.clear(g,p))this.engage(g,p,event)
       }
       if(g.alert){
@@ -131,7 +165,10 @@ export class Combat {
         this.move(g,back,2.3,dt)
         if(distance(g,back)<.001){
           g.trail.pop()
-          if(!g.trail.length)g.state='patrol'
+          if(!g.trail.length){
+            g.state=g.hound?'sink':'patrol'
+            if(g.hound)g.delay=sinkTime
+          }
         }
       }else if(g.state==='chase'){
         // Retrace the actual chase around obstacles when the target is lost.
@@ -141,15 +178,22 @@ export class Combat {
           if(index>=0)g.trail.length=index+1
           else g.trail.push(point(g))
         }
-        if(g.lost<.15&&d<1.78&&this.clear(g,p)){
+        if(g.lost<.15&&d<(g.hound?leapRange:1.78)&&this.clear(g,p)){
           g.state='windup';g.delay=windup
           g.yaw=angle(g,p)
-        }else this.move(g,g.seen,4.15,dt,g.lost<.15?1.45:0)
-      }else if(g.state==='windup'&&!g.delay){
+        }else this.move(g,g.seen,g.hound?5.85:4.15,dt,g.lost<.15?1.45:0)
+      }else if(g.state==='windup'&&!g.delay&&g.hound){
+        // Commit to the signalled direction. A sidestep or dash can dodge the bite.
+        const reach=Math.min(1.8,Math.max(0,d-.93))
+        g.aim={x:g.x+reach*Math.sin(g.yaw),z:g.z+reach*Math.cos(g.yaw)}
+        g.state='leap';g.delay=leapTime
+      }else if(g.state==='leap'&&g.delay){
+        this.move(g,g.aim,8.5,dt)
+      }else if((g.state==='windup'||g.state==='leap')&&!g.delay){
         g.state='swing';g.delay=followThrough
-        if(!this.invincible&&!p.dashing&&Math.abs(height)<1.15&&d<2.26&&
+        if(!this.invincible&&!p.dashing&&Math.abs(height)<1.15&&d<(g.hound?1.54:2.26)&&
           (d<.48||front(g,p,g.yaw)>.38*d)&&this.clear(g,p)){
-          this.hp=Math.max(0,this.hp-20);this.invincible=.86;this.healDelay=5
+          this.hp=Math.max(0,this.hp-(g.hound?14:20));this.invincible=.86;this.healDelay=5
           event('hurt',g)
         }
       }else if(g.state==='swing'&&!g.delay)g.state='chase'

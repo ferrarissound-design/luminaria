@@ -1,3 +1,5 @@
+import { targetable } from './combat.js'
+
 // All distances are in metres. Keep inputs and hit windows independent of render rate.
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const damp=(x,y,k,dt)=>y+(x-y)*Math.exp(-k*dt)
@@ -91,7 +93,7 @@ export class Player {
     if(this.dashing)velocity=12+11*this.dashTime/.235
     else if(this.plunge||this.stomp)velocity=0
     else if(this.attacking){
-      const close=world.combat?.guards.some(g=>g.hp>0&&Math.hypot(g.x-this.x,g.z-this.z)<1.28)
+      const close=world.combat?.guards.some(g=>targetable(g)&&Math.hypot(g.x-this.x,g.z-this.z)<1.28)
       velocity=close?0:(this.combo===3?4.4:3.2)*Math.sin(Math.PI*clamp((this.phase-.08)*2.3))
     }
     const oldX=this.x,oldZ=this.z

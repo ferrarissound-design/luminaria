@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Combat, routes, windup } from '../src/combat.js'
+import { Combat, routes, lairs, windup } from '../src/combat.js'
 import { Player } from '../src/action.js'
 
 function arena(z=7,passable=()=>true){
@@ -23,8 +23,9 @@ test('patrol is safe at spawn and turns around at the end of a route',()=>{
   p.reset(1,44,0,0)
   const c=new Combat({ground:()=>0,passable:()=>true})
   for(let i=0;i<1200;i++)c.tick(1/60,p)
-  assert.equal(c.guards.length,routes.length)
-  assert.ok(c.guards.every(g=>g.state==='patrol'))
+  assert.equal(c.guards.filter(g=>g.hound).length,lairs.length)
+  assert.equal(c.guards.filter(g=>!g.hound).length,routes.length)
+  assert.ok(c.guards.every(g=>g.state===(g.hound?'shadow':'patrol')))
   const {step,guard}=arena(-7)
   step(15)
   assert.equal(guard.next,0)
@@ -103,4 +104,75 @@ test('health recovers in safety and defeat resets on revival',()=>{
   combat.reset()
   assert.equal(combat.hp,100)
   assert.equal(combat.guards[0].state,'patrol')
+})
+
+function den(z=4){
+  const p=new Player()
+  p.z=z
+  const events=[]
+  const c=new Combat({ground:()=>0,passable:()=>true,onCombat:k=>events.push(k)},[],[[0,0]])
+  const h=c.guards[0]
+  const step=(s,hz=120)=>{
+    for(let i=0;i<Math.round(s*hz);i++)c.tick(1/hz,p)
+  }
+  return {p,c,h,events,step}
+}
+
+test('shadows do not target through walls or take damage during emergence',()=>{
+  const {p,c,h,events,step}=den(2)
+  c.world.passable=(_,z)=>z<.7||z>1.3
+  step(2)
+  assert.equal(h.state,'shadow')
+  c.world.passable=()=>true
+  assert.equal(c.target(p),null)
+  p.impact=true
+  step(.5)
+  assert.equal(h.hp,64)
+  assert.deepEqual(events,['awaken'])
+  assert.equal(h.state,'rise')
+  p.impact=false
+  step(.5)
+  assert.equal(c.target(p),h)
+  assert.equal(h.state,'windup')
+})
+
+test('a telegraphed hound leap bites once and can be sidestepped or interrupted',()=>{
+  for(const hz of [30,60,120])for(const action of ['stand','sidestep','interrupt']){
+    const {p,c,h,events,step}=den()
+    c.invincible=0
+    step(1.33,hz)
+    assert.equal(h.state,'windup')
+    if(action==='sidestep')p.x=2.6
+    if(action==='interrupt')p.impact=true
+    step(1.05,hz)
+    assert.equal(c.hp,action==='stand'?86:100)
+    assert.equal(events.filter(x=>x==='hurt').length,action==='stand'?1:0)
+    if(action==='interrupt')assert.equal(c.kills,1)
+    else assert.ok(events.includes('snarl'))
+  }
+})
+
+test('a lost hound retraces its path, sinks, and can be awakened again',()=>{
+  const {p,c,h,events,step}=den()
+  step(1.1)
+  assert.ok(h.z>0)
+  p.z=34
+  step(5)
+  assert.equal(h.state,'shadow')
+  assert.equal(h.z,0)
+  p.z=2
+  step(1)
+  assert.equal(events.filter(k=>k==='awaken').length,2)
+  p.combo=1;p.serial=1;p.elapsed=.18
+  step(.05)
+  assert.equal(h.hp,32)
+  p.combo=2;p.serial=2;p.elapsed=.19
+  step(.05)
+  assert.equal(h.hp,0)
+  step(3)
+  assert.equal(c.kills,1)
+  assert.equal(c.target(p),null)
+  c.reset()
+  assert.equal(c.guards[0].state,'shadow')
+  assert.equal(c.guards[0].hp,64)
 })

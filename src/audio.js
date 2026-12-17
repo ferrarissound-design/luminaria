@@ -30,9 +30,32 @@ function bell(hz,delay){
     oscillator.start(at);oscillator.stop(at+7)
   }
 }
+// A breathy rising rumble for the pool, a short guttural bark before a leap.
+// Generate both once at sound unlock. Irregular vocal pulses excite two resonances.
+function houndVoice(bark){
+  const rate=24000,length=bark?.42:.93
+  const buffer=context.createBuffer(1,Math.floor(rate*length),rate)
+  const data=buffer.getChannelData(0)
+  let phase=0,rumble=0,breath=0
+  for(let i=0;i<data.length;i++){
+    const t=i/rate,u=t/length
+    const hz=(bark?119-62*u:49+27*u)+6*Math.sin(72*t)+3*Math.sin(131*t)
+    phase=(phase+hz/rate)%1
+    const noise=Math.random()*2-1
+    breath+=.23*(noise-breath)
+    rumble+=.062*(noise-rumble)
+    const pulse=phase/hz
+    const grain=Math.exp(-pulse*245)*(Math.sin(1900*pulse)+.44*Math.sin(4300*pulse))
+    const env=Math.sin(Math.PI*u)**.65*(bark?1.36-u:.84)
+    data[i]=env*(.45*grain+rumble*1.27+.36*breath*(.4+Math.sin(phase*6.28)))
+  }
+  return buffer
+}
+let awakening,snarl
 export function sound(on){
   if(!context){
     context=new AudioContext({latencyHint:'interactive'})
+    awakening=houndVoice(false);snarl=houndVoice(true)
     master=context.createGain()
     const limiter=context.createDynamicsCompressor()
     limiter.threshold.value=-6;limiter.knee.value=5;limiter.ratio.value=9
@@ -81,7 +104,8 @@ function take(kind,tier){
 }
 export function actionSound(kind,tier,strength=1){
   if(!enabled||!bank||!context||context.state==='suspended')return
-  const index=take(kind,tier)
+  const voice=kind==='awaken'?awakening:kind==='snarl'?snarl:null
+  const index=voice?0:take(kind,tier)
   if(index===undefined||voices.size>=18)return
   const now=context.currentTime
   if(swingGain&&['dash','jump','swing'].includes(kind)){
@@ -89,7 +113,7 @@ export function actionSound(kind,tier,strength=1){
     swingGain=null
   }
   const source=context.createBufferSource(),gain=context.createGain()
-  source.buffer=bank
+  source.buffer=voice||bank
   source.playbackRate.value=(kind==='swipe'?.82:1)*(.976+Math.random()*.048)
   gain.gain.value=.58*strength
   source.connect(gain)
@@ -103,5 +127,6 @@ export function actionSound(kind,tier,strength=1){
   }else gain.connect(master)
   voices.add(source)
   source.onended=()=>{voices.delete(source);if(swingGain===gain)swingGain=null}
-  source.start(now,index*.8,.776)
+  if(voice)source.start(now)
+  else source.start(now,index*.8,.776)
 }
