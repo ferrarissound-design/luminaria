@@ -53,15 +53,19 @@ async function loadFile(buf){
     if(rig&&o.isMesh){
       const m=o.material
       m.emissiveMap=m.map
-      m.emissive.setScalar(({Gunmetal:.66,Crystal:.53,Satin:.25})[m.name] ?? .25)
+      m.emissive.setScalar(({Gunmetal:.23,Crystal:.44,Satin:.17})[m.name] ?? .17)
       m.side=T.DoubleSide
-      // A cool edge light keeps the dark armour legible against the evening streets.
-      if(m.name!=='Crystal')m.onBeforeCompile=shader=>{
+      if(m.name==='Gunmetal')m.onBeforeCompile=shader=>{
+        // Soft reflections from the sky. Keep the silver trim in the palette.
         shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-          float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)),0.0,1.0), 3.0);
-          float dark = 1.0 - smoothstep(.04,.3,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)));
-          float sky = smoothstep(-.35,.85,normal.y);
-          outgoingLight += dark * (vec3(.17,.21,.31)*edge + vec3(.016,.021,.038)*sky);
+          vec3 viewDir = normalize(vViewPosition);
+          vec3 env = reflect(-viewDir,normal);
+          float top = pow(max(0.,dot(env,normalize(vec3(-.66,.85,.04)))),5.);
+          float strip = pow(max(0.,dot(env,normalize(vec3(.92,.36,-.06)))),10.);
+          float fill = smoothstep(-.12,.86,env.y);
+          float darkMetal = 1.-smoothstep(.07,.24,diffuseColor.r);
+          float metalLight = .054 * top + .046 * strip + .009 * fill;
+          outgoingLight += vec3(.96,.96,1.04) * metalLight * (1.65-.65*darkMetal);
           #include <opaque_fragment>`)
       }
     }
