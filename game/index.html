@@ -9,7 +9,7 @@
 <title>Luminaria ｜ 魔法と時計塔の王都</title>
 <link rel="stylesheet" href="../src/style.css">
 </head><body>
-<canvas id="world" aria-label="王都ルミナリアの3D探索"></canvas>
+<canvas id="world" aria-label="王都ルミナリアの3Dアクション"></canvas>
 <div id="hud">
 <header><img src="./star.svg" alt=""><div><small>LUMINARIA</small><h1 id="district">時計塔広場</h1></div></header>
 <nav>
@@ -17,9 +17,20 @@
 <button id="audio" aria-label="環境音をオン" title="環境音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="mute" d="M17 10l5 5m0-5-5 5"/><path id="sound" d="M17 8q4 4 0 8m2.5-11q7 7 0 14"/></svg></button>
 <button id="settings" aria-label="設定" title="設定 (Esc)"><svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.7 2.4 1.4 2.6-.8 2 3.5-2 1.9v2.7l2 1.9-2 3.5-2.6-.8-2.4 1.4L14 22h-4l-.6-2.6L7 18l-2.6.8-2-3.5 2-1.9v-2.7l-2-1.9 2-3.5 2.6.8 2.4-1.4Z"/><circle cx="12" cy="12" r="3.3"/></svg></button>
 </nav>
-<footer><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>移動</span><span><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 2v8m-7 0h14"/></svg>視点操作</span><span><kbd>Shift</kbd>走る</span></footer>
+<button id="quest" title="星鐘の試練（T）" aria-label="星鐘の試練と操作方法">
+  <span class="questTop"><b>星鐘の試練</b><span id="progress">0 / 8</span><time id="clock"></time></span>
+  <span id="hint"></span><span class="destination"><svg id="pointer" viewBox="0 0 20 20"><path d="M10 2L17 17L10 13L3 17Z" fill="currentColor"/></svg><span id="meters"></span></span>
+</button>
+<div id="feedback" aria-live="polite"></div>
+<div id="combo" hidden></div>
+<footer><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>移動</span><span><kbd>Shift</kbd>走る</span><span><kbd>Space</kbd>跳躍</span><span><kbd>J</kbd>斬撃</span><span><kbd>K</kbd>回避</span></footer>
 <div id="pad"><i></i></div>
-<button id="run" aria-label="走る"><svg viewBox="0 0 24 24"><circle cx="15" cy="4" r="2"/><path d="m4 10 4-3 5 1 4 4 4-1M12 8l-3 6 6 2-1 6m-5-8-2 4H2"/></svg></button>
+<button id="run" aria-label="走る"><svg viewBox="0 0 24 24"><circle cx="15" cy="4" r="2"/><path d="m4 10 4-3 5 1 4 4 4-1M12 8l-3 6 6 2-1 6m-5-8-2 4H2"/></svg><span>走る</span></button>
+<div id="actions">
+<button id="jump" aria-label="ジャンプ"><svg viewBox="0 0 32 32"><path d="M5 18L16 6L27 18M9 23L16 15L23 23M16 16V29"/></svg><span>跳躍</span></button>
+<button id="dash" aria-label="回避・空中ダッシュ"><svg viewBox="0 0 32 32"><path d="M5 7L14 16L5 25M14 5L26 16L14 27M1 16H8"/></svg><span>回避</span></button>
+<button id="attack" aria-label="斬撃・急降下"><svg viewBox="0 0 32 32"><path d="M10 19L23 5L29 3L27 9L13 22ZM6 16L16 26M10 22L5 27M3 25L7 29M13 19L26 6"/></svg><span>斬撃</span></button>
+</div>
 <div id="compass"><svg viewBox="-60 -60 120 120">
 <circle r="43" fill="#10112466" stroke-width=".7"/><circle r="40" stroke-width=".45"/>
 <g id="bezel"></g><path fill="currentColor" d="M-4 -48L0 -42L4 -48L0 -56Z"/>
@@ -29,14 +40,25 @@
 </div>
 <button id="restore" hidden>表示を戻す</button>
 <dialog><button id="close" aria-label="閉じる">×</button>
+<section id="challenge"><small>STARFALL TRIAL</small><h2 id="challengeTitle">星鐘の試練</h2>
+<div id="times"></div>
+<p>時計塔広場から星鐘の塔まで、８つの印を順番に巡ろう。最初の封印を斬ると計測開始。地図で移動すると記録はリセットされます。</p>
+<div class="moves">
+<b>斬撃</b><span>Ｊ またはクリック。連打・長押しで３連斬り。空中では急降下攻撃。</span>
+<b>跳躍</b><span>スペース。空中でもう一度押すと二段ジャンプ。</span>
+<b>回避</b><span>Ｋ。移動方向に素早く踏み込み、空中では一度だけダッシュ。</span>
+<b>移動</b><span>左スティック または WASD。ドラッグで視点操作。走るボタンで切替、PC は Shift を長押し。</span>
+</div>
+<button id="restart">広場から再挑戦</button><button id="free">自由探索に切替</button>
+</section>
 <section id="atlas"><small>ATLAS OF LUMINARIA</small><h2>王都地図</h2>
 <div id="chart"><svg viewBox="-102 -117 196 188" id="streets"></svg></div>
-<p>地名を選ぶと、その場所に移動します。</p></section>
+<p>地名を選ぶと移動し、進行中の試練はリセットされます。</p></section>
 <section id="options"><small>LUMINARIA</small><h2>探索設定</h2>
 <label>画質<select id="quality"><option value="auto">自動</option><option value="low">軽量</option><option value="high">高画質</option></select></label>
 <label>視点の感度<input type="range" id="sensitivity" min="0.4" max="2" step=".1" value="1"></label>
 <label>カメラの距離<input type="range" id="distance" min="3" max="8" step=".1" value="5.25"></label>
-<button id="home">広場に戻る</button><button id="clean">画面表示を隠す</button>
+<button id="guide">操作と試練</button><button id="home">広場に戻る</button><button id="clean">画面表示を隠す</button>
 <div><input type="file" accept=".glb" id="file" hidden><button id="choose">別のGLBを選択</button></div>
 <p id="message">選択したモデルはこの端末でのみ読み込み、再読み込みするとVesperに戻ります。</p></section>
 </dialog>

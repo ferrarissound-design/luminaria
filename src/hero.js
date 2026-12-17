@@ -87,8 +87,14 @@ export async function character(){
   await replaceHero(await r.arrayBuffer())
   return model
 }
-export function animateHero(t,dt,speed,phase,turn=0){
-  if(animateRig)return animateRig(t,dt,speed,turn)
+export function animateHero(t,dt,speed,phase,turn=0,act){
+  if(act){
+    const above=act.jumps?act.height:0
+    shadow.position.y=.024-above
+    shadow.material.opacity=1/(1+.7*above)
+    shadow.scale.setScalar(1+.18*above)
+  }
+  if(animateRig)return animateRig(t,dt,speed,turn,act)
   const action=speed>4?running||walk:speed>.1?walk||running:idle
   if(current!==action){
     current?.fadeOut(.2);action?.reset().fadeIn(.2).play();current=action

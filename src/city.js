@@ -75,10 +75,11 @@ const plane=(m,x,y,z,w,h,c,rx=0,ry=0,rz=0)=>part('plane',m,x,y,z,w,h,1,c,rx,ry,r
 const cyl=(m,x,y,z,w,h,c)=>part('round',m,x,y,z,w,h,w,c)
 const orb=(m,x,y,z,w,h,d,c)=>part('orb',m,x,y,z,w,h,d,c)
 const band=(x,y,z,w,d,c=trim,h=.2)=>box('flat',x,y,z,w,h,d,c)
-function block(x,z,w,d,building=false){
+function block(x,z,w,d,building=false,height=Infinity){
   let v=pos(x,0,z),a=root.elements
   let b=[v.x,v.z,Math.abs(a[0])*w+Math.abs(a[8])*d,Math.abs(a[2])*w+Math.abs(a[10])*d]
-  obstacles.push(b);if(building)walls.push(b)
+  if(building)walls.push(b)
+  obstacles.push([...b,height])
 }
 function bake(){
   for(const {shape,m,items} of batches.values()){
@@ -345,14 +346,25 @@ export function walkHeight(x,z,y){
   if(Math.abs(x-galleryX)<2.1&&(y>4||galleryHeight(z)<4.8))return galleryHeight(z)
   return ground(x,z)
 }
-export function canWalk(x,z,y){
+export function support(x,z){
+  let top=0
+  for(const [a,b,w,d,h] of obstacles){
+    if(Number.isFinite(h)&&Math.abs(x-a)<w/2+.35&&Math.abs(z-b)<d/2+.35)top=Math.max(top,h)
+  }
+  return top
+}
+export function ceiling(x,z,floor){
+  return floor<1 && Math.abs(x-galleryX)<2.45 && galleryHeight(z)===4.8 ? 2.17 : Infinity
+}
+export function canWalk(x,z,y,height=0){
+  if(height>ceiling(x,z,y))return false
   const delta=Math.abs(x-galleryX),h=galleryHeight(z)
   if(y>4&&Math.abs(x-galleryX)<3&&h>0)return delta<1.69
   if(delta<2.43&&h>0&&h<4.8){
     return delta<1.69&&Math.abs(h-y)<.33
   }
   if(delta<2.43&&h===4.8&&[-37,-28,-19,-10,-1].some(a=>Math.abs(z-a)<1.35))return false
-  return open(x,z)
+  return open(x,z,.35,false,height)
 }
 
 function castle(){
@@ -454,7 +466,7 @@ function tree(x,z,size=1){
 }
 function roses(x,z){
   place(x,0,z,0,()=>{
-    block(0,0,2.3,1.06)
+    block(0,0,2.3,1.06,false,1.08)
     box('stone',0,.34,0,2.3,.68,1.02,trim);band(0,.66,0,2.45,1.16)
     pool(0,0,4,2)
     for(let k=0;k<42;k++){
@@ -468,7 +480,7 @@ function roses(x,z){
 }
 function bench(x,z,a){
   place(x,0,z,a,()=>{
-    block(0,0,2.48,.78)
+    block(0,0,2.48,.78,false,.66)
     for(let i=0;i<4;i++)box('wood',0,.59,i*.18-.27,2.38,.08,.16,0xc98a57)
     for(let i=0;i<3;i++)box('wood',0,.83+i*.16,-.36,2.38,.13,.08,0xc98a57)
     for(let s of [-1,1])for(let j of [-1,1])box('flat',s*.93,j<0?.62:.31,j*.29,.1,j<0?1.2:.62,.1,iron)
@@ -521,10 +533,10 @@ export function ground(x,z){
   if(x< -45)return high(x)
   return bridges.some(b=>Math.abs(b-z)<2.84)?bridgeHeight(x-bend(z)):0
 }
-export function open(x,z,r=.35,cam=false){
+export function open(x,z,r=.35,cam=false,height=0){
   if(x< -91||x>81||z< -108||z>61)return false
   if(!cam&&x>7.49+bend(z)&&x<20.51+bend(z)&&!bridges.some(b=>Math.abs(z-b)<2.47))return false
-  return !(cam?walls:obstacles).some(([a,b,w,d])=>Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r)
+  return !(cam?walls:obstacles).some(([a,b,w,d,h])=>(cam||height<h)&&Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r)
 }
 export function city(){
   const uv=[0,0,1,0,.5,1]

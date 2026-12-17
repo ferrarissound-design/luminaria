@@ -2,11 +2,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Bone, Group, Vector3 } from 'three'
+import { Player } from '../src/action.js'
 import { vesperRig } from '../src/vesper.js'
 
 const source = new URL('../public/Vesper_Slim.glb', import.meta.url)
 
-test('Vesper keeps stance feet grounded and returns to idle after moving', () => {
+function skeleton(){
   // Only the bind transforms are needed for the solver check, not GPU textures.
   const bytes = readFileSync(source)
   const file = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)))
@@ -20,6 +21,11 @@ test('Vesper keeps stance feet grounded and returns to idle after moving', () =>
   })
   file.nodes.forEach((node,i) => node.children?.forEach(k => nodes[i].add(nodes[k])))
   const root = nodes[file.scenes[file.scene ?? 0].nodes[0]]
+  return {root,nodes,joints}
+}
+
+test('Vesper keeps stance feet grounded and returns to idle after moving', () => {
+  const {root,nodes,joints} = skeleton()
   const foot = ['FootL','FootR'].map(name => root.getObjectByName(name))
   const soles = foot.map(node => {
     const p = node.getWorldPosition(new Vector3())
@@ -50,4 +56,27 @@ test('Vesper keeps stance feet grounded and returns to idle after moving', () =>
     for(const height of maxHeight)assert.ok(speed ? height>.075 : height<.005)
   }
   for(const m of motion)assert.ok(m.swing>.05,m.joint.name)
+})
+
+test('Vesper poses the sword hand, jumps, dashes and recovers without invalid transforms',()=>{
+  const {root,nodes}=skeleton()
+  const animate=vesperRig(root)
+  const a=new Player(),hand=root.getObjectByName('HandR')
+  const rest=hand.getWorldPosition(new Vector3())
+  const world={canWalk:()=>true,walkHeight:()=>0}
+  let reach=0
+  for(let n=0;n<210;n++){
+    a.held=n<65
+    if(n===94||n===111)a.press('jump')
+    if(n===124)a.press('dash')
+    if(n===141)a.press('attack')
+    a.advance(1/60,{move:0,angle:0,run:false},world)
+    animate(n/60,1/60,a.travel*60,0,a)
+    root.updateMatrixWorld()
+    for(const node of nodes)assert.ok(node.matrixWorld.elements.every(Number.isFinite))
+    if(a.striking)reach=Math.max(reach,hand.getWorldPosition(new Vector3()).distanceTo(rest))
+  }
+  assert.ok(reach>.45)
+  assert.equal(a.serial,3)
+  assert.equal(a.height,0)
 })

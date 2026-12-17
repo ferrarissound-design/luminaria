@@ -86,23 +86,32 @@ export function vesperRig(root) {
   const hip=new Vector3(),ankle=new Vector3(),knee=new Vector3()
   const axis=new Vector3(),pole=new Vector3(),sole=new Vector3()
   let weight=0, run=0, phase=0, wind=0, windRate=0
-  return function animate(t,dt,speed,turn=0) {
-    weight=damp(weight,smoothstep(speed,0,1.35),14,dt)
-    run=damp(run,smoothstep(speed,2.05,4.5),10,dt)
+  return function animate(t,dt,speed,turn=0,act) {
+    const air=act?.jumps?1:0, plunge=act?.plunge?1:0
+    const dash=act?.dashing?sin(PI*act.dashTime/.235)**.55:0
+    const land=act?.landing?sin(PI*act.landing/.19):0
+    const attack=act?.attacking?smoothstep(act.phase,0,.15)*(1-smoothstep(act.phase,.66,1)):0
+    const cut=attack?(act.cut):0
+    const heavy=act?.combo===3
+    const crouch=.155*dash+.092*land+.072*attack
+    const locked=air||dash||attack
+    weight=damp(weight,locked?0:smoothstep(speed,0,1.35),locked?28:14,dt)
+    run=damp(run,locked?0:smoothstep(speed,3.55,6.4),10,dt)
     const stride=lerp(1.31,2.61,run)
-    phase=(phase+speed*dt/stride)%1
+    phase=(phase+Math.min(speed,5.45)*dt/stride)%1
     const angle=tau*phase
     const swing=sin(angle), breath=sin(2.25*t)
     const shift=weight*lerp(.030,.016,run)*swing+(1-weight)*.007*sin(t*1.37)
     const drop=lerp(.052+.029*cos(2*angle),.028+.05*cos(2*angle-PI*.52),run)
     hips.node.position.copy(hipRest)
     hips.node.position.x+=shift
-    hips.node.position.y+=.003-weight*drop
-    hips.global.copy(rotation(0,-weight*.115*cos(angle),-.045*swing*weight))
+    hips.node.position.y+=.003-weight*drop-crouch
+    hips.global.copy(rotation(0,-weight*.115*cos(angle)+attack*cut*.3,-.045*swing*weight-.08*dash))
     hips.node.quaternion.copy(hips.global)
-    local('Spine',.012+weight*(.065+run*.14),weight*.137*cos(angle),shift*1.7)
+    local('Spine',.012+weight*(.065+run*.14)+.36*dash+.23*land+.12*attack+.15*air+.22*plunge,
+      weight*.137*cos(angle)+.35*attack*cut,shift*1.7-.1*attack*cut)
     local('Chest',-.012+.016*breath,weight*.095*cos(angle),-.016*weight*swing)
-    local('Head',-.03-weight*(.05+run*.11),-.086*weight*cos(angle)+.028*sin(t*1.19),.014*sin(t*1.4))
+    local('Head',-.03-weight*(.05+run*.11)-.22*dash-.11*air,-.086*weight*cos(angle)+.028*sin(t*1.19)-.38*attack*cut,.014*sin(t*1.4))
 
     const flutter=.09+.06*sin(2.1*t)+weight*(.36+.34*run+.11*sin(2*angle-.8))
     for(const obj of skirts)obj.morphTargetInfluences[0]=flutter
@@ -124,6 +133,9 @@ export function vesperRig(root) {
       sole.set(0,-foot.origin.y,roll>0?.153:-.052).applyQuaternion(rotation(roll,0,0))
       ankle.set(side*lerp(.115,.078,weight),weight*lift-sole.y,
         foot.origin.z+weight*(z-arc*arc*(.052+run*.15)*(1.55-u))+(roll>0?.153:-.052)-sole.z)
+      ankle.x+=side*(.046*attack+.03*dash)
+      ankle.z+=side*(.20*attack+.32*dash+.19*air)
+      if(air)ankle.y+=(side>0?.18:.115)*(1-.78*plunge)
       axis.subVectors(ankle,hip)
       const distance=clamp(axis.length(),.08,upper+lower-.0001)
       axis.normalize()
@@ -147,17 +159,31 @@ export function vesperRig(root) {
         const joint=bone(name+s),parent=bone(joint.node.parent.name.replace(/[._]/g,''))
         if(!parent)continue
         if(name==='UpperArm')parent.global.copy(parent.bind)
-        orient(joint,parent,rotation(flex+.021*breath,0,-side*(adduction-.038*weight)))
+        const lower=name!=='UpperArm'
+        let pitch=flex+.021*breath+dash*(lower?.18:.59)+air*(lower?.06:.27)
+        let spread=adduction-.038*weight-.45*air-.12*dash
+        let yaw=0
+        if(side<0){
+          const slope=heavy?.21:act?.combo===2?-.34:.45
+          pitch=lerp(pitch,-1.38-(lower?.22:0)+slope*cut,attack)
+          yaw=attack*cut*(lower?.95:.73)
+          spread=lerp(spread,.33,attack)
+          if(plunge){pitch=-.59;spread=.28}
+        }else{
+          pitch+=attack*.61
+          spread-=attack*.58
+        }
+        orient(joint,parent,rotation(pitch,yaw,-side*spread))
       }
       for(const name of ['Index','Middle','Ring','Little']){
         for(let i=1;i<=3;i++){
           const finger=name+i+s
-          if(bone(finger))local(finger,.085+.12*run,0,0)
+          if(bone(finger))local(finger,.085+.12*run+.39*attack,0,0)
         }
       }
     }
     // A damped response keeps the hair moving briefly after a stop or turn.
-    const target=.065+weight*(.125+.14*run)+.026*sin(2*t)+.027*weight*sin(2*angle)
+    const target=.065+.24*dash+.1*air+.1*attack+weight*(.125+.14*run)+.026*sin(2*t)+.027*weight*sin(2*angle)
     windRate+=((target-wind)*100-16*windRate)*dt
     wind+=windRate*dt
     const sway=.028*sin(2*t)+.046*weight*swing
