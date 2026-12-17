@@ -80,3 +80,49 @@ test('Vesper poses the sword hand, jumps, dashes and recovers without invalid tr
   assert.equal(a.serial,3)
   assert.equal(a.height,0)
 })
+
+test('Vesper drives each cut from the hips and plants alternating boots even when blocked',()=>{
+  for(const blocked of [false,true]){
+    const {root}=skeleton(),a=new Player()
+    const hips=root.getObjectByName('Hips')
+    const feet=['FootL','FootR'].map(name=>{
+      const joint=root.getObjectByName(name)
+      const contacts=[-.052,.153].map(z=>{
+        const point=joint.getWorldPosition(new Vector3())
+        point.y=0
+        point.z+=z
+        return joint.worldToLocal(point)
+      })
+      return ()=>({
+        y:Math.min(...contacts.map(p=>joint.localToWorld(p.clone()).y)),
+        z:joint.getWorldPosition(new Vector3()).z-a.z
+      })
+    })
+    const world={canWalk:()=>!blocked,walkHeight:()=>0}
+    const animate=vesperRig(root)
+    const planted=[],depth=[],rest=hips.position.clone()
+    for(let frame=0;frame<100;frame++){
+      a.held=frame<64
+      a.advance(1/60,{move:0,angle:0,run:false},world)
+      animate(frame/60,1/60,a.travel*60,0,a)
+      const boots=feet.map(sample=>sample())
+      assert.ok(Math.abs(Math.min(...boots.map(b=>b.y)))<.005,'one sole must support the body')
+      const c=a.combo,side=c===2?1:-1
+      const lead=boots[side===1?0:1]
+      if(a.phase>.17&&a.phase<.24)assert.ok(lead.y>.09)
+      if(a.phase>.32&&a.phase<.39){
+        assert.ok(side*a.cut>0 && side*hips.quaternion.y<0,'hips turn before blade crosses')
+      }
+      if(a.phase>.405&&a.phase<.73){
+        planted[c]??=lead.z
+        assert.ok(Math.abs(lead.y)<.005 && Math.abs(lead.z-planted[c])<.005)
+        if(a.phase>.55){
+          assert.ok(side*hips.position.x>.085)
+          depth[c]=Math.max(depth[c]||0,rest.y-hips.position.y)
+        }
+      }
+    }
+    assert.ok(depth[3]>Math.max(depth[1],depth[2])+.07)
+    assert.ok(hips.position.distanceTo(rest)<.01)
+  }
+})

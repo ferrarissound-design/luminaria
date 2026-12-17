@@ -1,4 +1,5 @@
 import { Euler, Float32BufferAttribute, MathUtils, Quaternion, Vector3 } from 'three'
+import { strikeMotion } from './strike.js'
 
 const { damp, lerp, smoothstep, clamp } = MathUtils
 const { sin, cos, PI } = Math
@@ -85,16 +86,15 @@ export function vesperRig(root) {
   })
   const hip=new Vector3(),ankle=new Vector3(),knee=new Vector3()
   const axis=new Vector3(),pole=new Vector3(),sole=new Vector3()
-  let weight=0, run=0, phase=0, wind=0, windRate=0
+  const strike=strikeMotion()
+  let weight=0, run=0, phase=0, wind=0, windRate=0, clothYaw=0
   return function animate(t,dt,speed,turn=0,act) {
     const air=act?.jumps?1:0, plunge=act?.plunge?1:0
     const dash=act?.dashing?sin(PI*act.dashTime/.235)**.55:0
     const land=act?.landing?sin(PI*act.landing/.19):0
-    const attack=act?.attacking?smoothstep(act.windup,0,1)*(1-smoothstep(act.phase,.78,1)):0
-    const cut=attack?(act.cut):0
-    const heavy=act?.combo===3
-    const drive=attack*smoothstep(act?.phase||0,.22,.62)
-    const crouch=.155*dash+.092*land+.058*attack+(heavy?.085:.036)*drive
+    strike.update(act)
+    const pose=strike.pose,{weight:attack,cut}=pose
+    const crouch=.155*dash+.092*land+pose.drop
     const locked=air||dash||attack
     weight=damp(weight,locked?0:smoothstep(speed,0,1.35),locked?28:14,dt)
     run=damp(run,locked?0:smoothstep(speed,3.55,6.4),10,dt)
@@ -105,16 +105,28 @@ export function vesperRig(root) {
     const shift=weight*lerp(.030,.016,run)*swing+(1-weight)*.007*sin(t*1.37)
     const drop=lerp(.052+.029*cos(2*angle),.028+.05*cos(2*angle-PI*.52),run)
     hips.node.position.copy(hipRest)
-    hips.node.position.x+=shift+.035*attack*cut
+    hips.node.position.x+=shift+pose.x
+    hips.node.position.z+=pose.z
     hips.node.position.y+=.003-weight*drop-crouch
-    hips.global.copy(rotation(0,-weight*.115*cos(angle)+attack*cut*.37,-.045*swing*weight-.08*dash))
+    hips.global.copy(rotation(0,-weight*.115*cos(angle)+pose.pelvis,-.045*swing*weight-.08*dash+.042*cut))
     hips.node.quaternion.copy(hips.global)
-    local('Spine',.012+weight*(.065+run*.14)+.36*dash+.23*land+.05*attack+(heavy?.31:.16)*drive+.15*air+.22*plunge,
-      weight*.137*cos(angle)+.41*attack*cut,shift*1.7-.1*attack*cut)
-    local('Chest',-.012+.016*breath,weight*.095*cos(angle),-.016*weight*swing)
-    local('Head',-.03-weight*(.05+run*.11)-.22*dash-.11*air,-.086*weight*cos(angle)+.028*sin(t*1.19)-.46*attack*cut,.014*sin(t*1.4))
+    local('Spine',.012+weight*(.065+run*.14)+.36*dash+.23*land+.58*pose.lean+.15*air+.22*plunge,
+      weight*.137*cos(angle)+.53*pose.ribs,shift*1.7+.55*pose.bank)
+    local('Chest',-.012+.016*breath+.42*pose.lean,weight*.095*cos(angle)+.47*pose.ribs,
+      -.016*weight*swing+.45*pose.bank)
+    const torso=pose.pelvis+pose.ribs
+    if(bone('Neck'))local('Neck',-.23*pose.lean,-.31*torso,-.23*pose.bank)
+    local('Head',-.03-weight*(.05+run*.11)-.22*dash-.11*air-.46*pose.lean,
+      -.086*weight*cos(angle)+.028*sin(t*1.19)-.48*torso,.014*sin(t*1.4)-.42*pose.bank)
+    for(const s of sides){
+      const shoulder=bone('Shoulder'+s)
+      if(!shoulder)continue
+      const right=s==='R'
+      shoulder.node.quaternion.copy(rotation(0,.135*cut,right?-.32*pose.raise-.08*attack:.045*attack))
+        .multiply(shoulder.local)
+    }
 
-    const flutter=.09+.06*sin(2.1*t)+weight*(.36+.34*run+.11*sin(2*angle-.8))
+    const flutter=.09+.28*attack+.28*Math.abs(pose.ribs)+.06*sin(2.1*t)+weight*(.36+.34*run+.11*sin(2*angle-.8))
     for(const obj of skirts)obj.morphTargetInfluences[0]=flutter
 
     for (const {s,side,thigh,shin,foot,upper,lower,offset} of legs) {
@@ -127,28 +139,30 @@ export function vesperRig(root) {
       const z=cycle<=stance ? travel*.5-cycle*stride :
         travel*(u*u*(3-2*u)-.5)-Math.min(.82,stride*(1-stance))*u*(1-u)*(1-2*u)
       const lift=arc*arc*(.112+run*.135)*(1.65-1.35*u)**2
-      const roll=weight*(arc*(.31+run*.72)*(1.3-u)**2-.09*cos(tau*cycle))
+      const plant=strike.feet[side===1?0:1]
+      const roll=plant.roll+weight*(arc*(.31+run*.72)*(1.3-u)**2-.09*cos(tau*cycle))
       hip.copy(offset).applyQuaternion(hips.global).add(hips.node.position)
       // The model's Foot pivot is high on the boot. Rotate around the
       // contact patch, then solve the knee in a forward-facing bend plane.
       sole.set(0,-foot.origin.y,roll>0?.153:-.052).applyQuaternion(rotation(roll,0,0))
       ankle.set(side*lerp(.115,.078,weight),weight*lift-sole.y,
         foot.origin.z+weight*(z-arc*arc*(.052+run*.15)*(1.55-u))+(roll>0?.153:-.052)-sole.z)
-      ankle.x+=side*(.078*attack+.03*dash)
-      ankle.z+=side*(.22*attack+.32*dash+.19*air)
+      ankle.x+=plant.x+side*.03*dash
+      ankle.z+=plant.z+side*(.32*dash+.19*air)
+      ankle.y+=plant.lift
       if(air)ankle.y+=(side>0?.18:.115)*(1-.78*plunge)
       axis.subVectors(ankle,hip)
       const distance=clamp(axis.length(),.08,upper+lower-.0001)
       axis.normalize()
       ankle.copy(hip).addScaledVector(axis,distance)
-      pole.set(.055*side,0,1)
+      pole.set((.055+.24*attack)*side+sin(plant.yaw)*.43,0,1)
       pole.addScaledVector(axis,-pole.dot(axis)).normalize()
       const along=(upper*upper-lower*lower+distance*distance)/(2*distance)
       knee.copy(hip).addScaledVector(axis,along)
         .addScaledVector(pole,Math.sqrt(Math.max(0,upper*upper-along*along)))
       aim(thigh,hips,shin,hip,knee)
       aim(shin,thigh,foot,knee,ankle)
-      orient(foot,shin,rotation(roll,0,0))
+      orient(foot,shin,rotation(roll,plant.yaw,0))
 
       const arm=side*cos(angle+.14+run*.84)*weight
       // Apply the shoulder swing in character space, preserving the imported twist.
@@ -165,14 +179,18 @@ export function vesperRig(root) {
         let spread=adduction-.038*weight-.45*air-.12*dash
         let yaw=0
         if(side<0){
-          const slope=heavy?.7:.42
-          pitch=lerp(pitch,-1.38-(lower?.22:0)+slope*cut,attack)
-          yaw=attack*cut*(lower?.95:.73)
-          spread=lerp(spread,.33,attack)
+          // Lead with the elbow and let the sword hand follow the turn.
+          const bend=attack*(1-Math.abs(cut))
+          const slope=.42+.18*((act?.slope??.44)-.44)
+          pitch=lerp(pitch,-1.24-(lower?.34:0),attack)+slope*cut-pose.raise
+          yaw=cut*(lower?.59:.32)-.13*bend
+          spread=lerp(spread,.31,attack)
           if(plunge){pitch=-.59;spread=.28}
         }else{
-          pitch+=attack*(.52-.35*cut)
-          spread-=attack*(.39+.21*cut)
+          // Counterbalance the sword with a bent free arm.
+          pitch=lerp(pitch,lower?-.87:.13,attack)+.48*cut
+          spread-=attack*.41
+          yaw=-.55*attack-.28*cut
         }
         orient(joint,parent,rotation(pitch,yaw,-side*spread))
       }
@@ -184,10 +202,12 @@ export function vesperRig(root) {
       }
     }
     // A damped response keeps the hair moving briefly after a stop or turn.
-    const target=.065+.24*dash+.1*air+.1*attack+weight*(.125+.14*run)+.026*sin(2*t)+.027*weight*sin(2*angle)
+    const target=.065+.24*dash+.1*air+.22*attack+weight*(.125+.14*run)+.026*sin(2*t)+.027*weight*sin(2*angle)
     windRate+=((target-wind)*100-16*windRate)*dt
     wind+=windRate*dt
-    const sway=.028*sin(2*t)+.046*weight*swing
+    clothYaw=damp(clothYaw,torso,10,dt)
+    const lag=clamp(clothYaw-torso,-1,1)
+    const sway=.028*sin(2*t)+.046*weight*swing+.28*lag
     const trail=.75*wind-.023*windRate
     local('Tail01',.48*wind,0,.64*sway+turn*.09)
     local('Tail02',.65*trail,.016*sin(2*t),sway+turn*.13)

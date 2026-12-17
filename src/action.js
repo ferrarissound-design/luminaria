@@ -12,11 +12,12 @@ export class Player {
     Object.assign(this,{x,z,floor,heading,facing:heading,speed:0,travel:0,
       height:0,vy:0,jumps:0,airDash:false,landing:0,dashTime:0,cooldown:0,
       combo:0,elapsed:0,chain:0,plunge:false,impact:false,stomp:0,
-      chained:false,queued:false,held:false,commands:new Set()})
+      lunge:0,plantTravel:0,chained:false,queued:false,held:false,commands:new Set()})
   }
   get dashing(){return this.dashTime>0}
   get attacking(){return this.combo>0&&this.elapsed<durations[this.combo]}
-  get phase(){return this.combo?clamp(this.elapsed/durations[this.combo]):0}
+  get motionPhase(){return this.combo?this.elapsed/durations[this.combo]:0}
+  get phase(){return clamp(this.motionPhase)}
   get windup(){return this.chained?1:clamp(this.phase/.16)}
   get slope(){
     if(this.combo===3)return .44+.58*clamp(this.phase/.23)
@@ -31,6 +32,7 @@ export class Player {
   stopInput(){this.commands.clear();this.held=false;this.queued=false}
   cancelStrike(){this.combo=0;this.queued=false;this.chain=0;this.elapsed=0}
   attack(event){
+    this.lunge=this.plantTravel=0
     this.chained=this.attacking&&this.combo<3
     this.combo=this.combo%3+1
     this.elapsed=0;this.queued=false;this.serial++
@@ -92,10 +94,15 @@ export class Player {
       const close=world.combat?.guards.some(g=>g.hp>0&&Math.hypot(g.x-this.x,g.z-this.z)<1.28)
       velocity=close?0:(this.combo===3?4.4:3.2)*Math.sin(Math.PI*clamp((this.phase-.08)*2.3))
     }
+    const oldX=this.x,oldZ=this.z
     const x=this.x-Math.sin(this.heading)*velocity*dt
     const z=this.z-Math.cos(this.heading)*velocity*dt
     if(world.canWalk(x,this.z,this.floor,this.height))this.x=x
     if(world.canWalk(this.x,z,this.floor,this.height))this.z=z
+    if(this.attacking){
+      this.lunge+=Math.hypot(this.x-oldX,this.z-oldZ)
+      if(this.phase<=.395)this.plantTravel=this.lunge
+    }
     const base=world.walkHeight(this.x,this.z,this.floor)
     const support=world.support?.(this.x,this.z)??0
     if(!this.jumps&&this.height>support+.05){this.jumps=1;this.vy=0}
