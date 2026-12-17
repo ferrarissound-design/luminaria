@@ -19,12 +19,31 @@ try{best=Number(localStorage.getItem('luminaria:bell:v1'))||0}catch{}
 const trial=new Trial(best)
 let hero,yaw,pitch,running=false,stick=null,drag=null,jx=0,jy=0,step=0
 let fx,free=false,fadeAt=0,resultsAt=0,autoView=true,jumpFollow=0,shake=0
-let last=0,t=0,scale=1,elapsed=0,frames=0
+let last=0,t=0,scale=1,elapsed=0,frames=0,resizePending=true
 const maxResolution=()=>Math.min(devicePixelRatio,1.8,Math.sqrt(2400000/(innerWidth*innerHeight)))
-function fit(reset=false){
+function requestResize(){resizePending=true}
+
+// Changing canvas dimensions clears WebGL. Only resize inside a frame
+// that will immediately draw the scene, never while a dialog is open.
+function adjustResolution(seconds){
   const mode=$('quality').value
-  if(reset)scale=mode==='low'?.74:mode==='high'?maxResolution():Math.min(1.36,maxResolution())
-  resize(scale)
+  if(resizePending){
+    resizePending=false
+    frames=elapsed=0
+    scale=mode==='low'?.74:mode==='high'?maxResolution():Math.min(1.36,maxResolution())
+    resize(scale)
+    return
+  }
+  if(t<=.5||seconds<=0||mode!=='auto')return
+  elapsed+=seconds
+  if(++frames<42)return
+  const fps=frames/elapsed
+  frames=elapsed=0
+  const next=T.MathUtils.clamp(scale+(fps<37?-.13:fps>56?.06:0),.65,Math.max(.65,maxResolution()))
+  if(Math.abs(next-scale)>.02){
+    scale=next
+    resize(scale)
+  }
 }
 function resetInput(){
   keys.clear();stick=drag=null;jx=jy=0
@@ -127,7 +146,7 @@ function interfaceSetup(){
       $('choose').disabled=false;e.target.value=''
     }
   }
-  $('quality').onchange=()=>fit(true)
+  $('quality').onchange=requestResize
   $('run').onclick=()=>{
     running=!running;$('run').classList.toggle('active',running)
     $('run').setAttribute('aria-pressed',running)
@@ -135,7 +154,7 @@ function interfaceSetup(){
   }
   window.addEventListener('blur',resetInput)
   document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput();if(trial.active&&!dialog.open)guide()}})
-  window.addEventListener('resize',()=>fit(true))
+  window.addEventListener('resize',requestResize)
   window.addEventListener('keydown',e=>{
     if(e.repeat){if(e.code==='Space'&&!dialog.open)e.preventDefault();return}
     if(dialog.open){if(e.code==='KeyM')dialog.close();return}
@@ -274,24 +293,16 @@ function frame(ms){
     // Count slow frames in the trial even when physics has to cap the step.
     if(trial.active&&seconds>dt)trial.time+=seconds-dt
     t+=dt
+    adjustResolution(seconds)
     update(dt);motes(hero.position);animateCity(t)
     render(t,hero,scale)
-    if(t>.5&&seconds>0&&$('quality').value==='auto'){
-      elapsed+=seconds;frames++
-      if(frames>=42){
-        const fps=frames/elapsed
-        let next=T.MathUtils.clamp(scale+(fps<37?-.13:fps>56?.06:0),.65,Math.max(.65,maxResolution()))
-        if(Math.abs(next-scale)>.02){scale=next;fit()}
-        frames=elapsed=0
-      }
-    }
   }
   requestAnimationFrame(frame)
 }
 try{
   await resources();city();hero=await character();fx=effects(hero)
   camera.layers.enable(1)
-  interfaceSetup();fit(true);moveTo(places[0])
+  interfaceSetup();moveTo(places[0])
   frame(performance.now())
   $('loading').style.opacity=0
   setTimeout(()=>$('loading').remove(),600)

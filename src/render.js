@@ -153,10 +153,12 @@ export function resize(scale){
   camera.aspect=innerWidth/innerHeight
   camera.fov=camera.aspect<1?76:63
   camera.updateProjectionMatrix()
-  renderer.setPixelRatio(scale);renderer.setSize(innerWidth,innerHeight,false)
+  renderer.setDrawingBufferSize(innerWidth,innerHeight,scale)
   let f=Math.min(.55*scale,800/Math.max(innerWidth,innerHeight))
   main.setSize(Math.floor(innerWidth*scale),Math.floor(innerHeight*scale))
   mirror.setSize(Math.floor(innerWidth*f),Math.floor(innerHeight*f))
+  // Rebuild the reflection before sampling the resized target.
+  frame=0
 }
 const main=new T.WebGLRenderTarget(1,1,{samples:2})
 const flatCam=new T.OrthographicCamera(-1,1,1,-1,0,1)
