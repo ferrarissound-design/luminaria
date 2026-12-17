@@ -12,20 +12,26 @@ export class Player {
     Object.assign(this,{x,z,floor,heading,facing:heading,speed:0,travel:0,
       height:0,vy:0,jumps:0,airDash:false,landing:0,dashTime:0,cooldown:0,
       combo:0,elapsed:0,chain:0,plunge:false,impact:false,stomp:0,
-      queued:false,held:false,commands:new Set()})
+      chained:false,queued:false,held:false,commands:new Set()})
   }
   get dashing(){return this.dashTime>0}
   get attacking(){return this.combo>0&&this.elapsed<durations[this.combo]}
   get phase(){return this.combo?clamp(this.elapsed/durations[this.combo]):0}
+  get windup(){return this.chained?1:clamp(this.phase/.16)}
+  get slope(){
+    if(this.combo===3)return .44+.58*clamp(this.phase/.23)
+    return .44
+  }
   get cut(){
     const sweep=clamp((this.phase-.17)/.49)
     return (this.combo===2?-1:1)*(sweep*sweep*(3-2*sweep)*2-1)
   }
-  get striking(){return this.attacking&&this.phase>=.27&&this.phase<=.67}
+  get striking(){return this.attacking&&this.phase>=.365&&this.phase<=.67}
   press(type){this.commands.add(type)}
   stopInput(){this.commands.clear();this.held=false;this.queued=false}
   cancelStrike(){this.combo=0;this.queued=false;this.chain=0;this.elapsed=0}
   attack(event){
+    this.chained=this.attacking&&this.combo<3
     this.combo=this.combo%3+1
     this.elapsed=0;this.queued=false;this.serial++
     this.chain=durations[this.combo]+.29
@@ -102,11 +108,12 @@ export class Player {
       const clearance=world.ceiling?.(this.x,this.z,base)??Infinity
       if(this.height>clearance){this.height=clearance;this.vy=Math.min(0,this.vy)}
       if(this.height<=support&&this.vy<=0){
+        const speed=-this.vy
         this.height=support;this.vy=0;this.jumps=0;this.airDash=false;this.landing=.19
         this.impact=this.plunge
         if(this.plunge)this.stomp=.26
         this.plunge=false
-        event(this.impact?'impact':'land')
+        event(this.impact?'impact':'land',this.impact?1:clamp(speed/8,.35,1.1))
       }
     }else this.height=support
     this.floor=base

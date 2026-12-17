@@ -66,3 +66,33 @@ test('buffered attacks chain, dodge cancels the combo',()=>{
   assert.equal(a.combo,0)
   assert.ok(a.dashing)
 })
+
+test('three cuts alternate direction and connect at the recorded swing accents',()=>{
+  const a=new Player(),contact=[],starts=[]
+  a.held=true
+  const dt=1/120
+  for(let i=0;i<145;i++){
+    a.advance(dt,still,flat,kind=>{
+      if(kind==='swing')starts.push([a.combo,a.cut,a.windup])
+    })
+    if(a.striking&&!contact[a.combo-1])contact.push(a.elapsed)
+  }
+  assert.deepEqual(starts,[[1,-1,0],[2,1,1],[3,-1,1]])
+  assert.equal(contact.length,3)
+  // The impact samples reach their first peak about 25 ms after contact.
+  for(const [i,peak] of [.159,.166,.237].entries()){
+    assert.ok(Math.abs(contact[i]+.025-peak)<.03)
+  }
+})
+
+test('a short drop produces a softer landing than a full jump',()=>{
+  const levels=[]
+  for(const dropped of [true,false]){
+    const a=new Player()
+    if(dropped){a.jumps=1;a.height=.22}
+    else a.press('jump')
+    a.advance(.9,still,flat,(kind,strength)=>{if(kind==='land')levels.push(strength)})
+  }
+  assert.equal(levels.length,2)
+  assert.ok(levels[0]<.5&&levels[1]>.95)
+})

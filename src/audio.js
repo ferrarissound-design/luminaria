@@ -1,4 +1,24 @@
-let context,wind,master,bellTime=0
+let context,wind,master,bellTime=0,enabled=false,bank,loading
+// Mono MP3 sprite. Each 800 ms slot includes a short decay and a silent guard.
+const slot={double:8,dash:11,dive:12,impact:13,alert:14,hurt:15}
+const alternates={jump:6,land:9,wound:3}
+const takes=new Map()
+
+export function prepareSounds(){
+  if(bank||loading)return
+  loading=loadBank().catch(error=>{
+    loading=null
+    console.warn('Action sounds unavailable',error)
+  })
+}
+async function loadBank(){
+  const response=await fetch(window.luminariaAssets?.actions||'./action-v1.mp3')
+  if(!response.ok)throw Error('Could not fetch action sounds')
+  const bytes=await response.arrayBuffer()
+  // Prepare the short samples in parallel with the city, before audio unlock.
+  const decoder=context||new OfflineAudioContext(1,1,44100)
+  bank=await decoder.decodeAudioData(bytes)
+}
 function bell(hz,delay){
   for(let [ratio,level] of [[1,.056],[2.01,.013],[2.74,.009],[4.1,.004]]){
     const oscillator=context.createOscillator(),amp=context.createGain(),at=context.currentTime+delay
@@ -12,8 +32,12 @@ function bell(hz,delay){
 }
 export function sound(on){
   if(!context){
-    context=new AudioContext()
-    master=context.createGain();master.connect(context.destination)
+    context=new AudioContext({latencyHint:'interactive'})
+    master=context.createGain()
+    const limiter=context.createDynamicsCompressor()
+    limiter.threshold.value=-6;limiter.knee.value=5;limiter.ratio.value=9
+    limiter.attack.value=.002;limiter.release.value=.13
+    master.connect(limiter).connect(context.destination)
     let src=context.createBufferSource(),buffer=context.createBuffer(1,context.sampleRate*5,context.sampleRate)
     const data=buffer.getChannelData(0)
     for(let i=0;i<data.length;i++)data[i]=Math.random()-.5
@@ -22,10 +46,17 @@ export function sound(on){
     const amp=context.createGain();amp.gain.value=.19
     src.connect(wind).connect(amp).connect(master);src.start()
   }
-  if(on){context.resume();bellTime=0}else context.suspend()
+  enabled=on
+  if(on){
+    context.resume();prepareSounds()
+    bellTime=context.currentTime+1.2
+  }else{
+    for(const source of voices)source.stop()
+    voices.clear();context.suspend()
+  }
 }
 export function ambience(x,z){
-  if(context?.state!=='running')return
+  if(!enabled||context?.state!=='running')return
   const t=context.currentTime
   const water=Math.min(Math.hypot(x+4,z-19),Math.abs(x-14))
   wind.frequency.setTargetAtTime(315+90*Math.sin(t*.36)+1250/(1+water*.3),t,.3)
@@ -35,16 +66,42 @@ export function ambience(x,z){
   }
 }
 
-export function actionSound(kind,tier){
-  if(context?.state!=='running')return
-  if(kind==='double'){bell(880,0);return}
-  const tone=context.createOscillator(),gain=context.createGain(),t=context.currentTime
-  const duration=kind==='impact'?.42:.19
-  const freq={jump:330,land:105,swing:440+tier*95,dash:310,dive:650,impact:152,swipe:226,alert:164,hurt:95,wound:293,kill:460}[kind]||220
-  tone.type=['swipe','hurt','alert','swing'].includes(kind)?'triangle':'sine'
-  tone.frequency.setValueAtTime(freq,t)
-  tone.frequency.exponentialRampToValueAtTime(kind==='jump'?640:kind==='impact'?31:64,t+duration)
-  gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.075,t+.013)
-  gain.gain.exponentialRampToValueAtTime(.0001,t+duration)
-  tone.connect(gain).connect(master);tone.start(t);tone.stop(t+duration)
+const voices=new Set()
+let swingGain
+function take(kind,tier){
+  if(kind==='swing')return tier-1
+  if(kind==='swipe')return 0
+  if(kind==='kill')return 5
+  if(kind in alternates){
+    const next=1-(takes.get(kind)??1)
+    takes.set(kind,next)
+    return alternates[kind]+next
+  }
+  return slot[kind]
+}
+export function actionSound(kind,tier,strength=1){
+  if(!enabled||!bank||!context||context.state==='suspended')return
+  const index=take(kind,tier)
+  if(index===undefined||voices.size>=18)return
+  const now=context.currentTime
+  if(swingGain&&['dash','jump','swing'].includes(kind)){
+    swingGain.gain.setTargetAtTime(0,now,.023)
+    swingGain=null
+  }
+  const source=context.createBufferSource(),gain=context.createGain()
+  source.buffer=bank
+  source.playbackRate.value=(kind==='swipe'?.82:1)*(.976+Math.random()*.048)
+  gain.gain.value=.58*strength
+  source.connect(gain)
+  if(kind==='swing'&&context.createStereoPanner){
+    // Follow the direction of the blade without hard-panning the close sound.
+    const pan=context.createStereoPanner(),side=tier===2?-1:1
+    pan.pan.setValueAtTime(.37*side,now+.04)
+    pan.pan.linearRampToValueAtTime(-.37*side,now+(tier===3?.37:.26))
+    gain.connect(pan).connect(master)
+    swingGain=gain
+  }else gain.connect(master)
+  voices.add(source)
+  source.onended=()=>{voices.delete(source);if(swingGain===gain)swingGain=null}
+  source.start(now,index*.8,.776)
 }

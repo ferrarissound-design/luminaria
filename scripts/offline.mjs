@@ -1,7 +1,7 @@
 import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
 const read=name=>readFileSync('dist/'+name)
 const data=(name,mime)=>'data:'+mime+';base64,'+read(name).toString('base64')
-const assets={ashguard:data('Ashguard_Lite.glb','model/gltf-binary'),model:data('Vesper_Slim.glb','model/gltf-binary')}
+const assets={actions:data('action-v1.mp3','audio/mpeg'),ashguard:data('Ashguard_Lite.glb','model/gltf-binary'),model:data('Vesper_Slim.glb','model/gltf-binary')}
 for(const dir of ['art','compat']){
   for(const f of readdirSync('dist/'+dir)){
     if(f.endsWith('.webp'))assets[f.slice(0,-5)]=data(dir+'/'+f,'image/webp')

@@ -100,6 +100,7 @@ export class Combat {
     this.healDelay=Math.max(0,this.healDelay-dt)
     let fighting=false
     for(const g of this.guards){
+      if(g.state==='windup'&&g.delay>.17&&g.delay-dt<=.17)event('swipe',g)
       g.speed=0;g.delay=Math.max(0,g.delay-dt);g.flash=Math.max(0,g.flash-dt)
       if(g.hp<=0)continue
       const d=distance(g,p),height=p.floor+p.height-g.floor
@@ -146,7 +147,6 @@ export class Combat {
         }else this.move(g,g.seen,4.15,dt,g.lost<.15?1.45:0)
       }else if(g.state==='windup'&&!g.delay){
         g.state='swing';g.delay=followThrough
-        event('swipe',g)
         if(!this.invincible&&!p.dashing&&Math.abs(height)<1.15&&d<2.26&&
           (d<.48||front(g,p,g.yaw)>.38*d)&&this.clear(g,p)){
           this.hp=Math.max(0,this.hp-20);this.invincible=.86;this.healDelay=5

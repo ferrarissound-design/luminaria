@@ -90,10 +90,11 @@ export function vesperRig(root) {
     const air=act?.jumps?1:0, plunge=act?.plunge?1:0
     const dash=act?.dashing?sin(PI*act.dashTime/.235)**.55:0
     const land=act?.landing?sin(PI*act.landing/.19):0
-    const attack=act?.attacking?smoothstep(act.phase,0,.15)*(1-smoothstep(act.phase,.66,1)):0
+    const attack=act?.attacking?smoothstep(act.windup,0,1)*(1-smoothstep(act.phase,.78,1)):0
     const cut=attack?(act.cut):0
     const heavy=act?.combo===3
-    const crouch=.155*dash+.092*land+.072*attack
+    const drive=attack*smoothstep(act?.phase||0,.22,.62)
+    const crouch=.155*dash+.092*land+.058*attack+(heavy?.085:.036)*drive
     const locked=air||dash||attack
     weight=damp(weight,locked?0:smoothstep(speed,0,1.35),locked?28:14,dt)
     run=damp(run,locked?0:smoothstep(speed,3.55,6.4),10,dt)
@@ -104,14 +105,14 @@ export function vesperRig(root) {
     const shift=weight*lerp(.030,.016,run)*swing+(1-weight)*.007*sin(t*1.37)
     const drop=lerp(.052+.029*cos(2*angle),.028+.05*cos(2*angle-PI*.52),run)
     hips.node.position.copy(hipRest)
-    hips.node.position.x+=shift
+    hips.node.position.x+=shift+.035*attack*cut
     hips.node.position.y+=.003-weight*drop-crouch
-    hips.global.copy(rotation(0,-weight*.115*cos(angle)+attack*cut*.3,-.045*swing*weight-.08*dash))
+    hips.global.copy(rotation(0,-weight*.115*cos(angle)+attack*cut*.37,-.045*swing*weight-.08*dash))
     hips.node.quaternion.copy(hips.global)
-    local('Spine',.012+weight*(.065+run*.14)+.36*dash+.23*land+.12*attack+.15*air+.22*plunge,
-      weight*.137*cos(angle)+.35*attack*cut,shift*1.7-.1*attack*cut)
+    local('Spine',.012+weight*(.065+run*.14)+.36*dash+.23*land+.05*attack+(heavy?.31:.16)*drive+.15*air+.22*plunge,
+      weight*.137*cos(angle)+.41*attack*cut,shift*1.7-.1*attack*cut)
     local('Chest',-.012+.016*breath,weight*.095*cos(angle),-.016*weight*swing)
-    local('Head',-.03-weight*(.05+run*.11)-.22*dash-.11*air,-.086*weight*cos(angle)+.028*sin(t*1.19)-.38*attack*cut,.014*sin(t*1.4))
+    local('Head',-.03-weight*(.05+run*.11)-.22*dash-.11*air,-.086*weight*cos(angle)+.028*sin(t*1.19)-.46*attack*cut,.014*sin(t*1.4))
 
     const flutter=.09+.06*sin(2.1*t)+weight*(.36+.34*run+.11*sin(2*angle-.8))
     for(const obj of skirts)obj.morphTargetInfluences[0]=flutter
@@ -133,8 +134,8 @@ export function vesperRig(root) {
       sole.set(0,-foot.origin.y,roll>0?.153:-.052).applyQuaternion(rotation(roll,0,0))
       ankle.set(side*lerp(.115,.078,weight),weight*lift-sole.y,
         foot.origin.z+weight*(z-arc*arc*(.052+run*.15)*(1.55-u))+(roll>0?.153:-.052)-sole.z)
-      ankle.x+=side*(.046*attack+.03*dash)
-      ankle.z+=side*(.20*attack+.32*dash+.19*air)
+      ankle.x+=side*(.078*attack+.03*dash)
+      ankle.z+=side*(.22*attack+.32*dash+.19*air)
       if(air)ankle.y+=(side>0?.18:.115)*(1-.78*plunge)
       axis.subVectors(ankle,hip)
       const distance=clamp(axis.length(),.08,upper+lower-.0001)
@@ -164,14 +165,14 @@ export function vesperRig(root) {
         let spread=adduction-.038*weight-.45*air-.12*dash
         let yaw=0
         if(side<0){
-          const slope=heavy?.21:act?.combo===2?-.34:.45
+          const slope=heavy?.7:.42
           pitch=lerp(pitch,-1.38-(lower?.22:0)+slope*cut,attack)
           yaw=attack*cut*(lower?.95:.73)
           spread=lerp(spread,.33,attack)
           if(plunge){pitch=-.59;spread=.28}
         }else{
-          pitch+=attack*.61
-          spread-=attack*.58
+          pitch+=attack*(.52-.35*cut)
+          spread-=attack*(.39+.21*cut)
         }
         orient(joint,parent,rotation(pitch,yaw,-side*spread))
       }

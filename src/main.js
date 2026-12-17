@@ -2,7 +2,7 @@ import * as T from 'three'
 import {V,pi,scene,camera,renderer,resources,render,resize,rand,halo} from './render.js'
 import {city,animateCity,ground,open,walls,walkHeight,canWalk,support,ceiling,guardPath} from './city.js'
 import {character,animateHero,replaceHero} from './hero.js'
-import {ambience,sound,actionSound} from './audio.js'
+import {ambience,sound,actionSound,prepareSounds} from './audio.js'
 import {Combat} from './combat.js'
 import {ashguards} from './ashguard.js'
 import {effects} from './effects.js'
@@ -128,7 +128,7 @@ function interfaceSetup(){
   $('home').onclick=()=>{ $('distance').value=5.25;moveTo(places[0]) }
   $('audio').onclick=()=>{
     let enabled=$('audio').classList.toggle('active')
-    $('audio').ariaLabel=enabled?'環境音をオフ':'環境音をオン';sound(enabled)
+    $('audio').ariaLabel=enabled?'音をオフ':'音をオン';sound(enabled)
   }
   $('clean').onclick=()=>{hud.hidden=true;$('restore').hidden=false;dialog.close()}
   $('restore').onclick=()=>{hud.hidden=false;$('restore').hidden=true}
@@ -205,17 +205,20 @@ function interfaceSetup(){
 }
 const key=(a,b)=>Number(keys.has(a)||keys.has(b))
 function onCombat(kind,g){
-  actionSound(kind,0)
+  const distance=Math.hypot(g.x-player.x,g.z-player.z)
+  actionSound(kind,player.combo,kind==='swipe'?.58:Math.min(1,4/Math.max(1,distance)))
   if(kind==='wound'||kind==='kill'){
-    fx.trigger(kind,g.x,g.floor+1,g.z)
-    shake=.035
+    // Contact is on the near side of the armour, clear of the skinned mesh.
+    const offset=Math.min(.5,.28/Math.max(distance,.01))
+    fx.trigger(kind,g.x+(player.x-g.x)*offset,g.floor+(player.impact?.56:1.23),g.z+(player.z-g.z)*offset)
+    shake=player.combo===3?.066:.035
   }else if(kind==='hurt'){
     damageUntil=t+.42;shake=.063
     fx.trigger('hurt',player.x,player.floor+1,player.z)
   }
 }
-function onAction(kind){
-  actionSound(kind,player.combo)
+function onAction(kind,strength){
+  actionSound(kind,player.combo,strength)
   fx.trigger(kind,player.x,player.floor+player.height,player.z)
   if(kind==='impact')shake=.085
 }
@@ -296,6 +299,7 @@ function frame(ms){
   requestAnimationFrame(frame)
 }
 try{
+  prepareSounds()
   await resources();city()
   ;[hero,drawGuards]=await Promise.all([character(),ashguards()])
   fx=effects(hero)
