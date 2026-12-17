@@ -538,6 +538,10 @@ export function open(x,z,r=.35,cam=false,height=0){
   if(!cam&&x>7.49+bend(z)&&x<20.51+bend(z)&&!bridges.some(b=>Math.abs(z-b)<2.47))return false
   return !(cam?walls:obstacles).some(([a,b,w,d,h])=>(cam||height<h)&&Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r)
 }
+// Keep street patrols off the elevated gallery and inside the walkable street network.
+export function guardPath(x,z){
+  return !(Math.abs(x-galleryX)<2.5&&galleryHeight(z)>0)&&open(x,z,.36)
+}
 export function city(){
   const uv=[0,0,1,0,.5,1]
   shapes.gable=new T.BufferGeometry()

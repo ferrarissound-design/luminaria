@@ -3,66 +3,6 @@ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const damp=(x,y,k,dt)=>y+(x-y)*Math.exp(-k*dt)
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const durations=[0,.39,.43,.61]
-export const stages=[
-  {x:2.6,z:35,kind:'strike',hint:'金の封印を斬る'},
-  {x:2,z:24,kind:'jump',hint:'跳んで光の輪をくぐる'},
-  {x:2,z:11,kind:'dash',hint:'回避で青い輪を抜ける'},
-  {x:-1,z:0,kind:'combo',hint:'斬撃長押しで３連斬り'},
-  {x:-3,z:-12,kind:'double',hint:'二段ジャンプで輪をくぐる'},
-  {x:2,z:-25,kind:'air',hint:'空中ダッシュで輪を抜ける'},
-  {x:0,z:-39,kind:'dash',hint:'回避で門を抜ける'},
-  {x:1,z:-53,kind:'slam',hint:'封印の上で急降下'}
-]
-export const formatTime=t=>{
-  const cs=Math.floor(t*100)
-  return Math.floor(cs/6000)+':'+String(Math.floor(cs/100)%60).padStart(2,'0')+'.'+String(cs%100).padStart(2,'0')
-}
-
-export class Trial {
-  constructor(best=0){
-    this.best=best
-    this.reset()
-  }
-  reset(){
-    this.index=0;this.time=0;this.record=false;this.hits=0;this.lastSwing=-1
-  }
-  get target(){return stages[this.index]}
-  get complete(){return !this.target}
-  get active(){return this.index>0&&!this.complete}
-  check(dt,a,event){
-    if(!this.target)return
-    if(this.active)this.time+=dt
-    const {x,z,kind}=this.target
-    const dx=x-a.x,dz=z-a.z,d=Math.hypot(dx,dz)
-    const front=-(dx*Math.sin(a.heading)+dz*Math.cos(a.heading))
-    let passed=false
-    if(kind==='strike'||kind==='combo'){
-      if(this.hits&&(!a.combo||a.serial!==this.lastSwing&&a.combo===1))this.hits=0
-      if(a.striking&&this.lastSwing!==a.serial&&d<2.65&&(d<.8||front>d*.34)){
-        this.lastSwing=a.serial
-        this.hits=a.combo===this.hits+1?this.hits+1:0
-        passed=kind==='strike'||this.hits===3
-        if(!passed)event('hit',x,z)
-      }
-    }else if(kind==='slam'){
-      passed=a.impact&&d<3.1
-    }else if(d<1.56){
-      if(kind==='dash')passed=a.dashing&&a.height<1.3
-      if(kind==='jump')passed=a.height>.77&&a.height<2.6
-      if(kind==='double')passed=a.jumps===2&&a.height>1.92
-      if(kind==='air')passed=a.dashing&&a.height>.6
-    }
-    if(passed){
-      this.index++;this.hits=0
-      if(this.complete){
-        this.record=!this.best||this.time<this.best
-        if(this.record)this.best=this.time
-      }
-      event(this.complete?'finish':'clear',x,z)
-    }
-  }
-}
-
 export class Player {
   constructor(){
     this.serial=0
@@ -91,16 +31,18 @@ export class Player {
     this.chain=durations[this.combo]+.29
     event('swing')
   }
-  advance(dt,input,world,trial,event=()=>{}){
+  advance(dt,input,world,event=()=>{}){
     // Small steps keep dashes out of walls and make short hit windows reliable.
     const steps=Math.ceil(dt*120)
     const oldX=this.x,oldZ=this.z
     for(let i=0;i<steps;i++){
-      this.tick(dt/steps,input,world,trial,event)
+      this.tick(dt/steps,input,world,event)
+      world.combat?.tick(dt/steps,this)
+      if(world.combat?.hp===0)break
     }
     this.travel=Math.hypot(this.x-oldX,this.z-oldZ)
   }
-  tick(dt,input,world,trial,event){
+  tick(dt,input,world,event){
     const {move,angle,run}=input
     const pressed=this.commands
     this.impact=false
@@ -129,10 +71,9 @@ export class Player {
     pressed.clear()
     if(!this.jumps&&!this.dashing&&!this.stomp&&(this.queued||this.held)&&
        (!this.attacking||(this.combo<3&&this.phase>.77))){
-      const target=trial?.target
-      if(target&&['strike','combo'].includes(target.kind)&&Math.hypot(target.x-this.x,target.z-this.z)<3.1){
-        this.heading=Math.atan2(this.x-target.x,this.z-target.z)
-      }else if(move>.06)this.heading=angle
+      const enemy=world.combat?.target(this)
+      if(enemy)this.heading=Math.atan2(this.x-enemy.x,this.z-enemy.z)
+      else if(move>.06)this.heading=angle
       this.attack(event)
     }
     this.facing+=wrap(this.heading-this.facing)*(1-Math.exp(-dt*(this.attacking||this.dashing?31:16)))
@@ -142,8 +83,7 @@ export class Player {
     if(this.dashing)velocity=12+11*this.dashTime/.235
     else if(this.plunge||this.stomp)velocity=0
     else if(this.attacking){
-      const target=trial?.target
-      const close=target&&Math.hypot(this.x-target.x,this.z-target.z)<1.33
+      const close=world.combat?.guards.some(g=>g.hp>0&&Math.hypot(g.x-this.x,g.z-this.z)<1.28)
       velocity=close?0:(this.combo===3?4.4:3.2)*Math.sin(Math.PI*clamp((this.phase-.08)*2.3))
     }
     const x=this.x-Math.sin(this.heading)*velocity*dt
@@ -170,6 +110,5 @@ export class Player {
       }
     }else this.height=support
     this.floor=base
-    trial?.check(dt,this,event)
   }
 }

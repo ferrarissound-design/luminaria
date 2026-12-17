@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <title>Luminaria ｜ 魔法と時計塔の王都</title>
-  <script type="module" crossorigin src="../pages-assets/index-C-Fve0oW.js"></script>
-  <link rel="stylesheet" crossorigin href="../pages-assets/index-CXgWtT7u.css">
+  <script type="module" crossorigin src="../pages-assets/index-C-kiyu_O.js"></script>
+  <link rel="stylesheet" crossorigin href="../pages-assets/index-Dk0jlelt.css">
 </head><body>
 <canvas id="world" aria-label="王都ルミナリアの3Dアクション"></canvas>
 <div id="hud">
@@ -19,11 +19,8 @@
 <button id="audio" aria-label="環境音をオン" title="環境音"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3z"/><path id="mute" d="M17 10l5 5m0-5-5 5"/><path id="sound" d="M17 8q4 4 0 8m2.5-11q7 7 0 14"/></svg></button>
 <button id="settings" aria-label="設定" title="設定 (Esc)"><svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.7 2.4 1.4 2.6-.8 2 3.5-2 1.9v2.7l2 1.9-2 3.5-2.6-.8-2.4 1.4L14 22h-4l-.6-2.6L7 18l-2.6.8-2-3.5 2-1.9v-2.7l-2-1.9 2-3.5 2.6.8 2.4-1.4Z"/><circle cx="12" cy="12" r="3.3"/></svg></button>
 </nav>
-<button id="quest" title="星鐘の試練（T）" aria-label="星鐘の試練と操作方法">
-  <span class="questTop"><b>星鐘の試練</b><span id="progress">0 / 8</span><time id="clock"></time></span>
-  <span id="hint"></span><span class="destination"><svg id="pointer" viewBox="0 0 20 20"><path d="M10 2L17 17L10 13L3 17Z" fill="currentColor"/></svg><span id="meters"></span></span>
-</button>
-<div id="feedback" aria-live="polite"></div>
+<div id="hurt"></div>
+<div id="health" aria-label="体力"><i></i><span id="life">100 / 100</span></div>
 <div id="combo" hidden></div>
 <footer><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>移動</span><span><kbd>Shift</kbd>走る</span><span><kbd>Space</kbd>跳躍</span><span><kbd>J</kbd>斬撃</span><span><kbd>K</kbd>回避</span></footer>
 <div id="pad"><i></i></div>
@@ -42,29 +39,30 @@
 </div>
 <button id="restore" hidden>表示を戻す</button>
 <dialog><button id="close" aria-label="閉じる">×</button>
-<section id="challenge"><small>STARFALL TRIAL</small><h2 id="challengeTitle">星鐘の試練</h2>
-<div id="times"></div>
-<p>時計塔広場から星鐘の塔まで、８つの印を順番に巡ろう。最初の封印を斬ると計測開始。地図で移動すると記録はリセットされます。</p>
+<section id="defeat" hidden><small>LUMINARIA</small><h2>力尽きました</h2>
+<p id="defeatedCount"></p><button id="revive">時計塔広場で復活</button></section>
+<section id="controls" hidden><small>LUMINARIA</small><h2>操作方法</h2>
 <div class="moves">
+<b>戦闘</b><span>骸骨剣士が剣を振り上げたら回避。斬撃でひるませ、３連斬りで倒せます。敵を振り切ると体力が回復します。</span>
 <b>斬撃</b><span>Ｊ またはクリック。連打・長押しで３連斬り。空中では急降下攻撃。</span>
 <b>跳躍</b><span>スペース。空中でもう一度押すと二段ジャンプ。</span>
 <b>回避</b><span>Ｋ。移動方向に素早く踏み込み、空中では一度だけダッシュ。</span>
 <b>移動</b><span>左スティック または WASD。ドラッグで視点操作。走るボタンで切替、PC は Shift を長押し。</span>
 </div>
-<button id="restart">広場から再挑戦</button><button id="free">自由探索に切替</button>
+<button id="back">設定に戻る</button>
 </section>
 <section id="atlas"><small>ATLAS OF LUMINARIA</small><h2>王都地図</h2>
 <div id="chart"><svg viewBox="-102 -117 196 188" id="streets"></svg></div>
-<p>地名を選ぶと移動し、進行中の試練はリセットされます。</p></section>
+<p>地名を選ぶと移動し、体力と敵の配置がリセットされます。</p></section>
 <section id="options"><small>LUMINARIA</small><h2>探索設定</h2>
 <label>画質<select id="quality"><option value="auto">自動</option><option value="low">軽量</option><option value="high">高画質</option></select></label>
 <label>視点の感度<input type="range" id="sensitivity" min="0.4" max="2" step=".1" value="1"></label>
 <label>カメラの距離<input type="range" id="distance" min="3" max="8" step=".1" value="5.25"></label>
-<button id="guide">操作と試練</button><button id="home">広場に戻る</button><button id="clean">画面表示を隠す</button>
+<button id="guide">操作方法</button><button id="home">広場に戻る</button><button id="clean">画面表示を隠す</button>
 <div><input type="file" accept=".glb" id="file" hidden><button id="choose">別のGLBを選択</button></div>
 <p id="message">選択したモデルはこの端末でのみ読み込み、再読み込みするとVesperに戻ります。</p></section>
 </dialog>
-<div id="loading"><picture><source media="(orientation: portrait)" srcset="./compat/vesper-portrait.jpg"><img src="./compat/vesper-city.jpg" alt="時計塔広場のゲーム画面"></picture><div id="status"><img src="./star.svg" alt=""><small>LUMINARIA</small><p>王都を読み込んでいます</p><button hidden onclick="location.reload()">再読み込み</button></div></div>
+<div id="loading"><picture><source media="(orientation: portrait)" srcset="./compat/ashguard-portrait.jpg"><img src="./compat/ashguard-city.jpg" alt="時計塔広場のゲーム画面"></picture><div id="status"><img src="./star.svg" alt=""><small>LUMINARIA</small><p>王都を読み込んでいます</p><button hidden onclick="location.reload()">再読み込み</button></div></div>
 <script>
   window.showGameError = function(message){
     const box=document.getElementById('status')

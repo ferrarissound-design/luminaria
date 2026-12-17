@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Player, Trial, formatTime } from '../src/action.js'
+import { Player } from '../src/action.js'
 
 const flat = {canWalk:()=>true,walkHeight:()=>0}
 const still = {move:0,angle:0,run:false}
 
 test('double jump, air dash limit, plunge and recovery', () => {
   const a=new Player(),events=[]
-  const advance=t=>a.advance(t,still,flat,null,type=>events.push(type))
+  const advance=t=>a.advance(t,still,flat,type=>events.push(type))
   a.press('jump');advance(.35)
   assert.ok(a.height>1.4 && a.height<1.5)
   a.press('jump');advance(.3)
@@ -65,45 +65,4 @@ test('buffered attacks chain, dodge cancels the combo',()=>{
   a.press('dash');a.advance(.01,still,flat)
   assert.equal(a.combo,0)
   assert.ok(a.dashing)
-})
-
-test('all eight seals can be cleared in sequence with timed inputs',()=>{
-  for(const hz of [20,60,120]){
-    const a=new Player(),trial=new Trial(),events=[]
-    a.reset(1,44,0,0)
-    const frame=(move=0)=>{
-      const goal=trial.target
-      const angle=goal?Math.atan2(a.x-goal.x,a.z-goal.z):0
-      a.advance(1/hz,{move,angle,run:true},flat,trial,type=>events.push(type))
-    }
-    for(const [i,range] of [1.7,2.4,3.65,2,4.4,4.6,3.75,1].entries()){
-      const goal=trial.target
-      let count=0
-      while(Math.hypot(a.x-goal.x,a.z-goal.z)>range&&count++<hz*5)frame(1)
-      assert.ok(count<hz*5)
-      if(!i)assert.equal(trial.time,0)
-      a.held=i===0||i===3
-      if([1,4,5,7].includes(i))a.press('jump')
-      if(i===2||i===6)a.press('dash')
-      for(let n=0;n<hz&&trial.index===i;n++){
-        if(n===hz*.3){
-          if(i===4)a.press('jump')
-          if(i===5)a.press('dash')
-          if(i===7)a.press('attack')
-        }
-        frame(a.held||i===7?0:1)
-      }
-      a.held=false
-      assert.equal(trial.index,i+1,goal.kind+' at '+hz+'Hz')
-      for(let n=0;n<hz;n++)frame()
-    }
-    assert.equal(events.filter(x=>x==='clear').length,7)
-    assert.equal(events.filter(x=>x==='finish').length,1)
-    assert.equal(trial.time,trial.best)
-    assert.ok(trial.record&&trial.complete)
-    const best=trial.best
-    trial.reset()
-    assert.equal(trial.best,best)
-    assert.equal(formatTime(trial.time),'0:00.00')
-  }
 })

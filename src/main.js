@@ -1,10 +1,12 @@
 import * as T from 'three'
 import {V,pi,scene,camera,renderer,resources,render,resize,rand,halo} from './render.js'
-import {city,animateCity,ground,open,walls,walkHeight,canWalk,support,ceiling} from './city.js'
+import {city,animateCity,ground,open,walls,walkHeight,canWalk,support,ceiling,guardPath} from './city.js'
 import {character,animateHero,replaceHero} from './hero.js'
 import {ambience,sound,actionSound} from './audio.js'
+import {Combat} from './combat.js'
+import {ashguards} from './ashguard.js'
 import {effects} from './effects.js'
-import {Player,Trial,stages,formatTime} from './action.js'
+import {Player} from './action.js'
 const $=id=>document.getElementById(id),dialog=document.querySelector('dialog')
 const hud=$('hud'),pad=$('pad'),keys=new Set()
 const places=[
@@ -14,11 +16,10 @@ const places=[
   ['王城遠望台',58,-83,-.19,.39]
 ]
 const player=new Player(),world={canWalk,walkHeight,support,ceiling}
-let best=0
-try{best=Number(localStorage.getItem('luminaria:bell:v1'))||0}catch{}
-const trial=new Trial(best)
+const combat=world.combat=new Combat({ground,passable:guardPath,onCombat})
+let drawGuards,damageUntil=0
 let hero,yaw,pitch,running=false,stick=null,drag=null,jx=0,jy=0,step=0
-let fx,free=false,fadeAt=0,resultsAt=0,autoView=true,jumpFollow=0,shake=0
+let fx,autoView=true,jumpFollow=0,shake=0
 let last=0,t=0,scale=1,elapsed=0,frames=0,resizePending=true
 const maxResolution=()=>Math.min(devicePixelRatio,1.8,Math.sqrt(2400000/(innerWidth*innerHeight)))
 function requestResize(){resizePending=true}
@@ -56,7 +57,9 @@ function moveTo(place){
   hero.position.set(x,ground(x,z),z)
   yaw=a;pitch=b;hero.rotation.y=a
   player.reset(x,z,hero.position.y,a)
-  trial.reset();resultsAt=fadeAt=jumpFollow=shake=0;autoView=true
+  combat.reset();damageUntil=0
+  $('defeat').hidden=true;$('close').hidden=false
+  jumpFollow=shake=0;autoView=true
   resetInput()
   dialog.close()
 }
@@ -66,30 +69,28 @@ function title(x,z){
 }
 function panel(map){
   resetInput()
-  $('challenge').hidden=true;$('atlas').hidden=!map;$('options').hidden=map
-  $('here').nextElementSibling?.remove()
-  if(map&&!free&&trial.target){
-    const {x,z}=trial.target
-    $('streets').insertAdjacentHTML('beforeend','<path transform="translate('+x+' '+z+')" fill="#ffcd72" d="M0 -6L4 0L0 6L-4 0Z"/>')
-  }
+  $('controls').hidden=true;$('atlas').hidden=!map;$('options').hidden=map
   if(map)$('here').setAttribute('transform','translate('+hero.position.x+' '+hero.position.z+') rotate('+(-yaw*180/pi)+')')
   if(!dialog.open)dialog.showModal()
 }
 function guide(){
-  resetInput();resultsAt=0
-  $('challenge').hidden=false;$('atlas').hidden=$('options').hidden=true
-  $('challengeTitle').textContent=trial.complete?'星鐘の試練 達成':'星鐘の試練'
-  $('times').textContent=(trial.active||trial.complete?'記録 '+formatTime(trial.time)+(trial.record?'　新記録':'')+'\n':'')+
-    (trial.best?'自己ベスト '+formatTime(trial.best):'')
-  $('restart').textContent=trial.active||trial.complete?'広場から再挑戦':'広場で試練を始める'
-  $('free').textContent=free?'試練を表示':'自由探索に切替'
+  resetInput()
+  $('controls').hidden=false;$('atlas').hidden=$('options').hidden=true
   if(!dialog.open)dialog.showModal()
   dialog.scrollTop=0
 }
+function defeated(){
+  resetInput()
+  $('options').hidden=$('atlas').hidden=$('controls').hidden=$('close').hidden=true
+  $('defeat').hidden=false
+  $('defeatedCount').textContent='倒した骸骨剣士　'+combat.kills+' 体'
+  dialog.showModal()
+}
 function actionInput(){
-  $('quest').onclick=$('guide').onclick=guide
-  $('restart').onclick=()=>{free=false;moveTo(places[0])}
-  $('free').onclick=()=>{free=!free;trial.reset();dialog.close()}
+  dialog.oncancel=e=>{if(combat.hp<=0)e.preventDefault()}
+  $('revive').onclick=()=>moveTo(places[0])
+  $('guide').onclick=guide
+  $('back').onclick=()=>panel(false)
   for(const name of ['attack','jump','dash']){
     const b=$(name)
     b.onpointerdown=e=>{
@@ -123,7 +124,7 @@ function interfaceSetup(){
   })
   $('map').onclick=()=>panel(true);$('settings').onclick=()=>panel(false)
   $('close').onclick=()=>dialog.close()
-  dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
+  dialog.onclick=e=>{if(e.target===dialog&&combat.hp>0)dialog.close()}
   $('home').onclick=()=>{ $('distance').value=5.25;moveTo(places[0]) }
   $('audio').onclick=()=>{
     let enabled=$('audio').classList.toggle('active')
@@ -153,18 +154,18 @@ function interfaceSetup(){
     $('run').querySelector('span').textContent=running?'歩く':'走る'
   }
   window.addEventListener('blur',resetInput)
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput();if(trial.active&&!dialog.open)guide()}})
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){resetInput();if(!dialog.open)panel(false)}})
   window.addEventListener('resize',requestResize)
   window.addEventListener('keydown',e=>{
     if(e.repeat){if(e.code==='Space'&&!dialog.open)e.preventDefault();return}
-    if(dialog.open){if(e.code==='KeyM')dialog.close();return}
+    if(dialog.open){if(e.code==='KeyM'&&combat.hp>0)dialog.close();return}
     const action=({Space:'jump',KeyJ:'attack',KeyK:'dash'})[e.code]
     if(action){
       e.preventDefault();player.press(action)
       if(action==='attack')player.held=true
       return
     }
-    if(e.code==='KeyT')guide()
+    if(e.code==='KeyH')guide()
     else if(e.code==='KeyM')panel(true)
     else if(e.code==='Escape'){e.preventDefault();if(hud.hidden)$('restore').click();else panel(false)}
     else keys.add(e.code)
@@ -203,42 +204,38 @@ function interfaceSetup(){
   canvas.oncontextmenu=e=>e.preventDefault()
 }
 const key=(a,b)=>Number(keys.has(a)||keys.has(b))
-function onAction(kind,x,z){
+function onCombat(kind,g){
+  actionSound(kind,0)
+  if(kind==='wound'||kind==='kill'){
+    fx.trigger(kind,g.x,g.floor+1,g.z)
+    shake=.035
+  }else if(kind==='hurt'){
+    damageUntil=t+.42;shake=.063
+    fx.trigger('hurt',player.x,player.floor+1,player.z)
+  }
+}
+function onAction(kind){
   actionSound(kind,player.combo)
-  fx.trigger(kind,x??player.x,x==null?player.floor+player.height:ground(x,z),z??player.z)
-  if(kind==='impact'||kind==='clear'||kind==='finish'||kind==='hit')shake=kind==='impact'?.085:.044
-  if(kind==='finish'){
-    if(trial.record)try{localStorage.setItem('luminaria:bell:v1',String(trial.best))}catch{}
-    resultsAt=t+1.6
-  }
-  if(kind==='clear'||kind==='finish'){
-    const msg=trial.complete?'星鐘の試練 達成':trial.index===1?'計測開始':'✧  '+trial.index+' / '+stages.length+'  ✧'
-    $('feedback').textContent=msg;fadeAt=t+1.15
-  }
+  fx.trigger(kind,player.x,player.floor+player.height,player.z)
+  if(kind==='impact')shake=.085
 }
 function label(node,text){
   if(node.textContent!==text)node.textContent=text
 }
 function updateHUD(){
-  const target=trial.target
-  label($('progress'),free?'':trial.index+' / '+stages.length)
-  label($('quest').querySelector('b'),free?'自由探索':'星鐘の試練')
-  label($('clock'),trial.active||trial.complete?formatTime(trial.time):'')
-  label($('hint'),free?'操作方法・試練':trial.complete?'達成　記録を見る':target.hint+(trial.hits?' '+trial.hits+'/3':''))
-  $('pointer').parentElement.hidden=free||!target
-  if(target&&!free){
-    const dx=target.x-player.x,dz=target.z-player.z
-    label($('meters'),Math.ceil(Math.hypot(dx,dz))+' m')
-    $('pointer').style.transform='rotate('+(Math.atan2(dx,-dz)+yaw)+'rad)'
-  }
-  $('feedback').classList.toggle('show',fadeAt>t)
+  const life=Math.ceil(combat.hp)
+  $('health').style.setProperty('--life',life+'%')
+  label($('life'),life+' / 100')
+  const danger=combat.guards.some(g=>g.alert)
+  $('health').classList.toggle('danger',danger)
+  $('hurt').classList.toggle('show',damageUntil>t)
+  if(!life){defeated();return}
   $('combo').hidden=!player.combo
   label($('combo'),player.combo+' CHAIN')
   $('dash').classList.toggle('cool',player.cooldown>0||player.airDash)
   $('dash').style.setProperty('--ready',player.airDash?'0%':(100-player.cooldown/.0068)+'%')
   label($('attack').querySelector('span'),player.jumps?'急降下':'斬撃')
   label($('jump').querySelector('span'),player.jumps===1?'二段':'跳躍')
-  if(resultsAt&&resultsAt<t)guide()
 }
 function update(dt){
   const p=hero.position
@@ -247,7 +244,7 @@ function update(dt){
   const length=Math.hypot(dx,dz),fast=running||key('ShiftLeft','ShiftRight')
   const move=length>.075?Math.min(1,length):0
   if(drag?.start!=null&&!drag.moved&&!drag.held&&t-drag.start>.16){drag.held=true;player.held=true}
-  player.advance(dt,{move,angle:yaw-Math.atan2(dx,dz),run:fast},world,free?null:trial,onAction)
+  player.advance(dt,{move,angle:yaw-Math.atan2(dx,dz),run:fast},world,onAction)
   p.set(player.x,player.floor+player.height,player.z)
   step+=player.travel*(fast?2.35:3.07)
   const delta=player.heading-player.facing
@@ -273,7 +270,8 @@ function update(dt){
   camera.position.set(cx,cy,cz)
   const correction=boom<4.9?Math.atan2(eye-.96,boom)-.15:0
   camera.rotation.set(pitch-correction,yaw,0,'YXZ')
-  fx.update(t,dt,player,trial,!free)
+  drawGuards(combat.guards,player,t,!hud.hidden)
+  fx.update(t,dt,player)
   ambience(p.x,p.z)
 }
 const count=330,points=new Float32Array(count*3),attrs=new T.BufferAttribute(points,3)
@@ -290,8 +288,6 @@ function frame(ms){
   const seconds=(ms-last)*.001;last=ms
   const dt=T.MathUtils.clamp(seconds,.001,.065)
   if(!dialog.open){
-    // Count slow frames in the trial even when physics has to cap the step.
-    if(trial.active&&seconds>dt)trial.time+=seconds-dt
     t+=dt
     adjustResolution(seconds)
     update(dt);motes(hero.position);animateCity(t)
@@ -300,7 +296,9 @@ function frame(ms){
   requestAnimationFrame(frame)
 }
 try{
-  await resources();city();hero=await character();fx=effects(hero)
+  await resources();city()
+  ;[hero,drawGuards]=await Promise.all([character(),ashguards()])
+  fx=effects(hero)
   camera.layers.enable(1)
   interfaceSetup();moveTo(places[0])
   frame(performance.now())

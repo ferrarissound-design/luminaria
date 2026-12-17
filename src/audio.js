@@ -37,16 +37,11 @@ export function ambience(x,z){
 
 export function actionSound(kind,tier){
   if(context?.state!=='running')return
-  if(['hit','clear','finish','double'].includes(kind)){
-    const note=kind==='hit'?587:kind==='double'?880:784
-    bell(note,0)
-    if(kind==='finish'){bell(988,.14);bell(1175,.29);bell(1568,.45)}
-    return
-  }
+  if(kind==='double'){bell(880,0);return}
   const tone=context.createOscillator(),gain=context.createGain(),t=context.currentTime
   const duration=kind==='impact'?.42:.19
-  const freq={jump:330,land:105,swing:440+tier*95,dash:310,dive:650,impact:152}[kind]||220
-  tone.type=kind==='swing'?'triangle':'sine'
+  const freq={jump:330,land:105,swing:440+tier*95,dash:310,dive:650,impact:152,swipe:226,alert:164,hurt:95,wound:293,kill:460}[kind]||220
+  tone.type=['swipe','hurt','alert','swing'].includes(kind)?'triangle':'sine'
   tone.frequency.setValueAtTime(freq,t)
   tone.frequency.exponentialRampToValueAtTime(kind==='jump'?640:kind==='impact'?31:64,t+duration)
   gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.075,t+.013)
