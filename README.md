@@ -4,7 +4,7 @@
 
 Three.js と WebGL 2 で王都の街路を散策する三人称視点のデモです。主人公以外の人物はいません。探索範囲は屋外の街区です。王城は遠景で、建物内部や城内には入れません。
 
-![夕暮れの時計塔広場と Aurelia](public/compat/city.jpg)
+![夕暮れの時計塔広場と Vesper](public/compat/vesper-city.jpg)
 
 ## 起動
 
@@ -19,7 +19,7 @@ npm run dev
 
 ### GitHub Pages
 
-`main` のルートが配信元です。編集対象は `game/index.html`、`src/`、`public/` です。更新時は `npm run pages` でルートの `index.html` と `pages-assets/` を生成し、ソースの変更と一緒にコミットしてください。Aurelia とテクスチャは `public/` から配信します。
+`main` のルートが配信元です。編集対象は `game/index.html`、`src/`、`public/` です。更新時は `npm run pages` でルートの `index.html` と `pages-assets/` を生成し、ソースの変更と一緒にコミットしてください。Vesper とテクスチャは `public/` から配信します。
 
 iPhone では Safari の共有メニューから「ホーム画面に追加」を選ぶと、アイコンから直接起動できます。
 
@@ -35,11 +35,11 @@ iPhone では Safari の共有メニューから「ホーム画面に追加」�
 
 ## 主人公
 
-ゲームで使用するモデルは [public/Aurelia.glb](public/Aurelia.glb) に同梱しています。モデルの身長は約 1.70 m で、正面は +Z、原点は両足の間です。52 本のボーンと内蔵パレットを使用します。
+ゲームで使用するモデルは [public/Vesper_Slim.glb](public/Vesper_Slim.glb) に同梱しています。モデルの身長はポニーテールを含めて約 1.71 m で、正面は +Z、原点は両足の間です。56 本のボーンと内蔵パレットを使用します。
 
-このモデルにはアニメーションクリップがありません。`src/aurelia.js` で足の位置から膝の曲げ角度を計算し、待機・歩行・走行を切り替えます。後ろ髪は Cascade と CascadeTip、衣装の裾は読み込み時に作る変形データで揺らします。これらの動きはゲーム内で生成され、元の GLB には保存されません。
+このモデルにはアニメーションクリップがありません。`src/vesper.js` で足の位置から膝の曲げ角度を計算し、待機・歩行・走行を切り替えます。ポニーテールには Tail01〜03、マントには Mantle01〜02、腰の飾りには Relic を使います。裾はゲームの起動時に作る変形データで揺らします。これらの動きはゲーム内で生成され、元の GLB には保存されません。
 
-モデルが読み込めない場合は予備モデルを表示します。骨格と歩行時の接地は `npm test` で確認できます。
+骨格と歩行時の接地は `npm test` で確認できます。
 
 設定画面で別の自己完結型 GLB を選ぶと、表示中のページだけで差し替わります。アップロードや永続保存は行いません。別のモデルでは骨格と動作の調整が必要になる場合があります。
 
@@ -61,4 +61,4 @@ iPhone では Safari の共有メニューから「ホーム画面に追加」�
 - [Mossy Stone Wall](https://polyhaven.com/a/mossy_stone_wall)
 - [Evening Road 01 Pure Sky](https://polyhaven.com/a/evening_road_01_puresky)
 
-文字盤、紋章、窓、予備の人物、都市はコードで生成しています。Aurelia は提供されたモデルで、上記の CC0 素材には含まれません。依存ライブラリのライセンスは `public/NOTICE.txt` を参照してください。
+文字盤、紋章、窓、都市はコードで生成しています。Vesper は提供されたモデルで、上記の CC0 素材には含まれません。依存ライブラリのライセンスは `public/NOTICE.txt` を参照してください。

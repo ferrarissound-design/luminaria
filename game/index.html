@@ -38,9 +38,9 @@
 <label>カメラの距離<input type="range" id="distance" min="3" max="8" step=".1" value="5.25"></label>
 <button id="home">広場に戻る</button><button id="clean">画面表示を隠す</button>
 <div><input type="file" accept=".glb" id="file" hidden><button id="choose">別のGLBを選択</button></div>
-<p id="message">選択したモデルはこの端末でのみ読み込み、再読み込みするとAureliaに戻ります。</p></section>
+<p id="message">選択したモデルはこの端末でのみ読み込み、再読み込みするとVesperに戻ります。</p></section>
 </dialog>
-<div id="loading"><picture><source media="(orientation: portrait)" srcset="./compat/portrait.jpg"><img src="./compat/city.jpg" alt="時計塔広場のゲーム画面"></picture><div id="status"><img src="./star.svg" alt=""><small>LUMINARIA</small><p>王都を読み込んでいます</p><button hidden onclick="location.reload()">再読み込み</button></div></div>
+<div id="loading"><picture><source media="(orientation: portrait)" srcset="./compat/vesper-portrait.jpg"><img src="./compat/vesper-city.jpg" alt="時計塔広場のゲーム画面"></picture><div id="status"><img src="./star.svg" alt=""><small>LUMINARIA</small><p>王都を読み込んでいます</p><button hidden onclick="location.reload()">再読み込み</button></div></div>
 <script>
   window.showGameError = function(message){
     const box=document.getElementById('status')

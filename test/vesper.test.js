@@ -1,14 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { Bone, Group, Vector3 } from 'three'
-import { aureliaRig } from '../src/aurelia.js'
+import { vesperRig } from '../src/vesper.js'
 
-const source = new URL('../public/Aurelia.glb', import.meta.url)
+const source = new URL('../public/Vesper_Slim.glb', import.meta.url)
 
-test('Aurelia keeps stance feet grounded and returns to idle after moving', {
-  skip: !existsSync(source) && 'Place the supplied model at public/Aurelia.glb'
-}, () => {
+test('Vesper keeps stance feet grounded and returns to idle after moving', () => {
   // Only the bind transforms are needed for the solver check, not GPU textures.
   const bytes = readFileSync(source)
   const file = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)))
@@ -28,14 +26,20 @@ test('Aurelia keeps stance feet grounded and returns to idle after moving', {
     p.y = 0
     return node.worldToLocal(p)
   })
-  const animate = aureliaRig(root)
+  const animate = vesperRig(root)
   assert.equal(typeof animate,'function')
+  assert.equal(joints.size,56)
+  const motion = ['Tail01','Tail02','Tail03','Mantle01','Mantle02','Relic'].map(name=>{
+    const joint=root.getObjectByName(name)
+    return {joint,rest:joint.quaternion.clone(),swing:0}
+  })
   let t = 0
   for(const speed of [0,1.86,4.65,0]){
     const maxHeight = [0,0]
     for(let n=0;n<150;n++){
       animate(t+=1/60,1/60,speed,0)
       root.updateMatrixWorld()
+      for(const m of motion)m.swing=Math.max(m.swing,m.joint.quaternion.angleTo(m.rest))
       if(n<60)continue
       const heights=foot.map((joint,i)=>soles[i].clone().applyMatrix4(joint.matrixWorld).y)
       assert.ok(Math.min(...heights)>-.01)
@@ -45,4 +49,5 @@ test('Aurelia keeps stance feet grounded and returns to idle after moving', {
     }
     for(const height of maxHeight)assert.ok(speed ? height>.075 : height<.005)
   }
+  for(const m of motion)assert.ok(m.swing>.05,m.joint.name)
 })

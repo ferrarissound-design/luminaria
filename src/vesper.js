@@ -4,7 +4,7 @@ const { damp, lerp, smoothstep, clamp } = MathUtils
 const { sin, cos, PI } = Math
 const tau = 2 * PI
 
-// The skirt and gold piping share the leg weights. Add an in-memory
+// The skirt and trim share the leg weights. Add an in-memory
 // hem shape so both layers flare together without altering the source GLB.
 function prepareHem(root) {
   const skirts=[]
@@ -16,12 +16,12 @@ function prepareHem(root) {
     let used=false
     for(let i=0;i<position.count;i++){
       const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
-      if(y<.85||y>1.07||Math.abs(x)>.25)continue
+      if(y<.71||y>.95||Math.abs(x)>.21)continue
       let fabric=false
       for(let k=0;k<4;k++)if(skinIndex.getComponent(i,k)===waist&&skinWeight.getComponent(i,k)>.01)fabric=true
       if(!fabric)continue
-      const radius=Math.hypot(x/.24,z/.175)
-      const hem=smoothstep(1.07-y,0,.22)*smoothstep(radius,.55,.79)
+      const radius=Math.hypot(x/.185,z/.144)
+      const hem=smoothstep(.95-y,0,.22)*smoothstep(radius,.83,.96)
       flare[3*i]=x*.07*hem
       flare[3*i+1]=.009*hem
       flare[3*i+2]=z*(z>0?.29:.18)*hem
@@ -37,7 +37,7 @@ function prepareHem(root) {
 }
 
 // Work in the unscaled GLB's coordinates. Forward is +Z and the soles rest at Y=0.
-export function aureliaRig(root) {
+export function vesperRig(root) {
   root.updateMatrixWorld(true)
   const bones = new Map()
   root.traverse(node => {
@@ -53,7 +53,7 @@ export function aureliaRig(root) {
   const hips = bone('Hips')
   const sides = ['L','R']
   const limbs = ['UpperLeg','LowerLeg','Foot','Toes','UpperArm','LowerArm','Hand']
-  if (!hips || !['Cascade','CascadeTip','Head','Spine','Chest'].every(b => bone(b)) ||
+  if (!hips || !['Tail01','Tail02','Tail03','Mantle01','Mantle02','Relic','Head','Spine','Chest'].every(b => bone(b)) ||
       !sides.every(s => limbs.every(b => bone(b+s)))) return null
 
   const skirts=prepareHem(root)
@@ -86,10 +86,10 @@ export function aureliaRig(root) {
   const hip=new Vector3(),ankle=new Vector3(),knee=new Vector3()
   const axis=new Vector3(),pole=new Vector3(),sole=new Vector3()
   let weight=0, run=0, phase=0, wind=0, windRate=0
-  return function animate(t,dt,speed,turn) {
+  return function animate(t,dt,speed,turn=0) {
     weight=damp(weight,smoothstep(speed,0,1.35),14,dt)
     run=damp(run,smoothstep(speed,2.05,4.5),10,dt)
-    const stride=lerp(1.36,2.74,run)
+    const stride=lerp(1.31,2.61,run)
     phase=(phase+speed*dt/stride)%1
     const angle=tau*phase
     const swing=sin(angle), breath=sin(2.25*t)
@@ -97,7 +97,7 @@ export function aureliaRig(root) {
     const drop=lerp(.052+.029*cos(2*angle),.028+.05*cos(2*angle-PI*.52),run)
     hips.node.position.copy(hipRest)
     hips.node.position.x+=shift
-    hips.node.position.y+=.008-weight*drop
+    hips.node.position.y+=.003-weight*drop
     hips.global.copy(rotation(0,-weight*.115*cos(angle),-.045*swing*weight))
     hips.node.quaternion.copy(hips.global)
     local('Spine',.012+weight*(.065+run*.14),weight*.137*cos(angle),shift*1.7)
@@ -121,9 +121,9 @@ export function aureliaRig(root) {
       hip.copy(offset).applyQuaternion(hips.global).add(hips.node.position)
       // The model's Foot pivot is high on the boot. Rotate around the
       // contact patch, then solve the knee in a forward-facing bend plane.
-      sole.set(0,-foot.origin.y,roll>0?.14:-.038).applyQuaternion(rotation(roll,0,0))
-      ankle.set(side*lerp(.129,.083,weight),weight*lift-sole.y,
-        foot.origin.z+weight*(z-arc*arc*(.052+run*.15)*(1.55-u))+(roll>0?.14:-.038)-sole.z)
+      sole.set(0,-foot.origin.y,roll>0?.153:-.052).applyQuaternion(rotation(roll,0,0))
+      ankle.set(side*lerp(.115,.078,weight),weight*lift-sole.y,
+        foot.origin.z+weight*(z-arc*arc*(.052+run*.15)*(1.55-u))+(roll>0?.153:-.052)-sole.z)
       axis.subVectors(ankle,hip)
       const distance=clamp(axis.length(),.08,upper+lower-.0001)
       axis.normalize()
@@ -140,9 +140,9 @@ export function aureliaRig(root) {
       const arm=side*cos(angle+.14+run*.84)*weight
       // Apply the shoulder swing in character space, preserving the imported twist.
       for(const [name,flex,adduction] of [
-        ['UpperArm',.08+arm*(.37+.31*run)+.34*run,.35],
-        ['LowerArm',-.095+arm*(.37+.28*run)-.58*run,.573],
-        ['Hand',-.09+arm*(.37+.28*run)-.59*run,.592]
+        ['UpperArm',.08+arm*(.37+.31*run)+.34*run,.132],
+        ['LowerArm',-.095+arm*(.37+.28*run)-.58*run,.303],
+        ['Hand',-.09+arm*(.37+.28*run)-.59*run,.325]
       ]){
         const joint=bone(name+s),parent=bone(joint.node.parent.name.replace(/[._]/g,''))
         if(!parent)continue
@@ -160,8 +160,13 @@ export function aureliaRig(root) {
     const target=.065+weight*(.125+.14*run)+.026*sin(2*t)+.027*weight*sin(2*angle)
     windRate+=((target-wind)*100-16*windRate)*dt
     wind+=windRate*dt
-    local('Cascade',wind,.028*sin(t*1.77),.03*sin(2*t)+.035*weight*swing+turn*.12)
-    local('CascadeTip',.64*wind-.022*windRate+.04*sin(2*t-.8),0,
-      .04*sin(2*t-1)+.052*weight*sin(angle-.53)+turn*.15)
+    const sway=.028*sin(2*t)+.046*weight*swing
+    const trail=.75*wind-.023*windRate
+    local('Tail01',.48*wind,0,.64*sway+turn*.09)
+    local('Tail02',.65*trail,.016*sin(2*t),sway+turn*.13)
+    local('Tail03',.51*trail+.03*sin(2*t-.7),0,.04*sin(2*t-.9)+turn*.16)
+    local('Mantle01',.075+.74*wind,.03*sin(1.7*t),.025+.35*sway+turn*.05)
+    local('Mantle02',trail+.041*sin(2.2*t-.6),.025*sin(2*t),.5*sway+turn*.08)
+    local('Relic',.035+.09*weight+.035*weight*cos(angle),0,.027+.012*swing*weight)
   }
 }
