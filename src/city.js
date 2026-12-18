@@ -53,6 +53,8 @@ function cluster(mesh,items,shape,m){
   })
 }
 export const walls=[],obstacles=[]
+// Camera-only collision. The player and patrols can still pass under the canvas.
+const awnings=[]
 const charcoal=0x262333,trim=0xb8ab99,iron=0x282638,dark=0x4d3840,slate=0x585e75,cream=0xdbcab5,bronze=0xe0a855
 let root=new T.Matrix4()
 const dummy=new T.Object3D()
@@ -215,6 +217,10 @@ function house(x,z,w,d,n,a=0,base=0){
         let name='shop'+Math.floor(rand()*5)
         plane(name,0,3.55,front+.33,3.65,.72)
         if(rand()<.59){
+          const center=pos(0,2.98,front+.88),m=root.elements
+          awnings.push({x:center.x,z:center.z,y:center.y,
+            w:Math.abs(m[0])*w*.44+Math.abs(m[8])*.88,
+            d:Math.abs(m[2])*w*.44+Math.abs(m[10])*.88})
           for(let i=0;i<13;i++)box('flat',(i-6)*w*.066,2.98,front+.88,w*.067,.083,1.73,i%2?0xf3d7a0:0x773237,.31)
         }else{
           box('flat',-w*.42,4.96,front+1.1,.08,.08,2.3,iron)
@@ -535,6 +541,7 @@ export function ground(x,z){
 }
 export function open(x,z,r=.35,cam=false,height=0){
   if(x< -91||x>81||z< -108||z>61)return false
+  if(cam&&awnings.some(a=>height>a.y-.78&&height<a.y+.7&&Math.abs(x-a.x)<a.w+r&&Math.abs(z-a.z)<a.d+r))return false
   if(!cam&&x>7.49+bend(z)&&x<20.51+bend(z)&&!bridges.some(b=>Math.abs(z-b)<2.47))return false
   return !(cam?walls:obstacles).some(([a,b,w,d,h])=>(cam||height<h)&&Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r)
 }

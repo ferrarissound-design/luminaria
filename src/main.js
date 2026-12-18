@@ -21,7 +21,7 @@ const player=new Player(),world={canWalk,walkHeight,support,ceiling}
 const combat=world.combat=new Combat({journal,ground,passable:guardPath,onCombat})
 let drawEnemies,damageUntil=0
 let hero,yaw,pitch,running=false,stick=null,drag=null,jx=0,jy=0,step=0
-let rewardUntil=0,hitPause=0
+let rewardUntil=0,hitPause=0,boomLength=0
 let fx,autoView=true,jumpFollow=0,shake=0
 let last=0,t=0,scale=1,elapsed=0,frames=0,resizePending=true
 const maxResolution=()=>Math.min(devicePixelRatio,1.8,Math.sqrt(2400000/(innerWidth*innerHeight)))
@@ -62,7 +62,7 @@ function moveTo(place){
   player.reset(x,z,hero.position.y,a)
   combat.reset();damageUntil=rewardUntil=hitPause=0
   $('defeat').hidden=true;$('close').hidden=false
-  jumpFollow=shake=0;autoView=true
+  jumpFollow=shake=boomLength=0;autoView=true
   resetInput()
   dialog.close()
 }
@@ -363,17 +363,21 @@ function update(dt){
   title(p.x,p.z)
   $('rose').setAttribute('transform','rotate('+yaw*180/pi+')')
   // Follow the character and shorten the camera boom at walls.
-  let boom=+$('distance').value,ax=Math.sin(yaw),az=Math.cos(yaw)
-  for(let d=.24;d<boom;d+=.16){
-    if(!open(p.x+d*ax,p.z+d*az,.17,true)){boom=Math.max(.19,d-.19);break}
-  }
-  const eye=1.38+.4*(boom/5.25)
-  const tilt=Math.min(.244,pitch-.18)
-  let span=boom*Math.cos(tilt)
-  let cx=p.x+ax*span,cz=p.z+az*span
+  let boom=+$('distance').value
+  const ax=Math.sin(yaw),az=Math.cos(yaw),tilt=Math.min(.244,pitch-.18)
   jumpFollow=T.MathUtils.damp(jumpFollow,Math.min(1.45,player.height*.59),11,dt)
+  const base=player.floor+jumpFollow+1.38,rise=.4/5.25-Math.sin(tilt)
+  const sx=ax*Math.cos(tilt),sz=az*Math.cos(tilt)
+  for(let d=.24;d<boom+.16;d+=.16){
+    if(!open(p.x+d*sx,p.z+d*sz,.24,true,base+d*rise)){boom=Math.max(.19,d-.28);break}
+  }
+  // Shorten immediately at an obstacle, ease back out after clearing it.
+  boomLength=boomLength&&boom>boomLength?T.MathUtils.damp(boomLength,boom,6,dt):boom
+  boom=boomLength
+  const eye=1.38+.4*(boom/5.25)
+  const cx=p.x+sx*boom,cz=p.z+sz*boom
   shake*=Math.exp(-dt*17)
-  const cy=Math.max(player.floor+jumpFollow+eye-Math.sin(tilt)*boom,ground(cx,cz)+.36)+($('vibration').checked?shake*Math.sin(t*107):0)
+  const cy=Math.max(base+rise*boom,ground(cx,cz)+.36)+($('vibration').checked?shake*Math.sin(t*107):0)
   camera.position.set(cx,cy,cz)
   const correction=boom<4.9?Math.atan2(eye-.96,boom)-.15:0
   camera.rotation.set(pitch-correction,yaw,0,'YXZ')
