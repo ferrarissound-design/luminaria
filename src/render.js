@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
+import * as craft from './craft.js'
+import {illuminate,stonework} from './lighting.js'
 import * as art from './art.js'
 export const V=T.Vector3, pi=Math.PI, tau=pi*2
 let seed=750
@@ -9,9 +11,9 @@ export const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 scene.background=new T.Color(0xf4af91)
-scene.fog=new T.FogExp2(0x7e83ad,.0055)
-const hemi=new T.HemisphereLight(0xbed4ff,0x9a85aa,1.03)
-const sun=new T.DirectionalLight(0xffbc78,1.47)
+scene.fog=new T.FogExp2(0x827e9d,.0045)
+const hemi=new T.HemisphereLight(0xabc9ff,0x8c7794,1.04)
+const sun=new T.DirectionalLight(0xffc485,1.68)
 sun.castShadow=true
 sun.shadow.mapSize.set(1536,1536)
 Object.assign(sun.shadow.camera,{left:-23,right:23,bottom:-23,top:23,near:.1,far:160})
@@ -36,20 +38,17 @@ async function load(name,color=true){
 export const simple=(color,options={})=>new T.MeshBasicMaterial({color,...options})
 export const physical=(color,options={})=>new T.MeshStandardMaterial({color,...options})
 export const halo=art.glow()
-export function glow(x,y,z,color,size,opacity=.65){
-  let s=new T.Sprite(new T.SpriteMaterial({map:halo,color,opacity,blending:T.AdditiveBlending,transparent:true,depthWrite:false}))
-  s.position.set(x,y,z);s.material.onBeforeCompile=shader=>{
-    shader.vertexShader=shader.vertexShader.replace('gl_Position = projectionMatrix * mvPosition;', 'mvPosition.z+=0.47; gl_Position = projectionMatrix * mvPosition;')
-  };s.scale.setScalar(size);scene.add(s);return s
-}
 export async function resources(){
-  let sky=await load('dusk')
+  const sky=await load('dusk')
+  sky.wrapT=T.ClampToEdgeWrapping
   const dome=new T.Mesh(new T.SphereGeometry(400,72,36),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,uniforms:{sky:{value:sky}},
     vertexShader:`varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`uniform sampler2D sky; varying vec3 p;
     void main(){vec3 n=normalize(p);vec2 uv=vec2(.575+atan(n.x,-n.z)/6.283, max(.003,asin(n.y)*.83));
-    gl_FragColor=texture2D(sky,uv);
+    // Blend the last band into the zenith. Looking up a tower must not repeat the horizon.
+    vec3 skyColor=texture2D(sky,uv).rgb;
+    gl_FragColor=vec4(mix(skyColor,vec3(.003,.007,.024),smoothstep(.93,1.12,uv.y)),1.);
     #include <colorspace_fragment>
     }`}))
   dome.renderOrder=-20;scene.add(dome)
@@ -71,17 +70,29 @@ export async function resources(){
         vMapUv=uv*max(tiling/float(${unit}),vec2(.09));
         vNormalMapUv=vMapUv;
         #endif`)
+      stonework(s,key)
       s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
-        diffuseColor.rgb*=vec3(.72,.79,.97);
+        diffuseColor.rgb*=vec3(.78,.84,1.);
         `)
     }
   }))
   ktx.dispose()
-  for(let [key,map] of Object.entries({window:art.glass(0),glass:art.glass(1),rose:art.rose(),dial:art.dial(),flag:art.flag()})){
+  for(let [key,map] of Object.entries({window:craft.sash(),books:craft.display(false),apothecary:craft.display(true),ironwork:craft.ironwork(),portal:craft.portal(),glass:craft.tracery(false),rose:craft.tracery(true),dial:art.dial(),flag:art.flag()})){
     mats[key]=simple(0xffffff,{map,alphaTest:.48,side:T.DoubleSide})
   }
   mats.flat=physical(0xffffff,{roughness:.74})
+  mats.flat.onBeforeCompile=s=>{
+    illuminate(s)
+    // Low-contrast weathering on limestone trim, oriented by world position.
+    s.uniforms.grain={value:mats.stucco.map}
+    s.fragmentShader='uniform sampler2D grain;\n'+s.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      vec2 patchUv=architecturalPosition.xz+architecturalPosition.y*vec2(.31,.94);
+      float patina=texture2D(grain,patchUv*.43).g;
+      diffuseColor.rgb*=.64+.61*patina;
+    `)
+  }
   mats.lit=simple(0xffffff)
   mats.gold=physical(0xe6ab53,{metalness:.26,roughness:.38,emissive:0x59330b})
   mats.pave.roughnessMap=await load('wet',false)
@@ -113,19 +124,36 @@ export async function resources(){
           float puddle=smoothstep(.29,.69,texture2D(roughnessMap,wp.xz*.071).r);
           outgoingLight=outgoingLight*.76+bounce*(.04+.40*puddle)*pow(fres,2.)*(1.-smoothstep(30.,75.,length(cameraPosition-wp)));`}
         #include <opaque_fragment>`)
+      if(!water)illuminate(s,true)
     }
   }
+}
+// Snap the local shadow camera in light space to avoid a crawling shadow edge.
+const sunOffset=new V(47,47,-39)
+const shadowRight=new V(sunOffset.z,0,-sunOffset.x).normalize()
+const shadowUp=new V().crossVectors(sunOffset,shadowRight).normalize()
+function centerSun(p){
+  const center=sun.target.position.copy(p)
+  const texel=46/sun.shadow.mapSize.x
+  for(const axis of [shadowRight,shadowUp]){
+    const projected=center.dot(axis)
+    center.addScaledVector(axis,Math.round(projected/texel)*texel-projected)
+  }
+  sun.position.copy(center).add(sunOffset)
 }
 let frame=0,lastMirror=new V(900,900,900),last=new V(999,999,999)
 export function render(time,hero,quality){
   timer.value=time
   const p=hero.position
   if(last.distanceToSquared(p)>4){
-    sun.target.position.copy(p)
-    sun.position.copy(p).add(new V(47,47,-39))
+    centerSun(p)
     last.copy(p)
     lights.sort((a,b)=>a.distanceToSquared(p)-b.distanceToSquared(p))
     sources.forEach((l,i)=>l.position.copy(lights[i]))
+  }
+  for(const light of sources){
+    const distance=light.position.distanceTo(p)
+    light.intensity=23*(1-T.MathUtils.smoothstep(distance,5,8.5))
   }
   if(frame++%(quality<.8?3:2)===0||lastMirror.distanceToSquared(camera.position)>4){
     lastMirror.copy(camera.position)
@@ -147,7 +175,7 @@ export function render(time,hero,quality){
   renderer.setRenderTarget(null)
   renderer.render(post,flatCam)
 }
-const sources=Array.from({length:3},()=>new T.PointLight(0xff912e,49,9,1.65))
+const sources=Array.from({length:3},()=>new T.PointLight(0xffa454,23,8,1.68))
 scene.add(...sources)
 export function resize(scale){
   camera.aspect=innerWidth/innerHeight

@@ -39,42 +39,7 @@ export function dial(){
       if(i%5===0){ring(0,-284,14,gold,3,sun);ring(0,-198,93,gold,3)}
       c.rotate(tau/60)
     }
-    for(let [angle,scale] of [[-1.09,.85],[.89,1]]) {
-      c.save();c.rotate(angle);c.scale(1,scale)
-      line('M0 98L-19 58L-10 -186L-31 -229L0 -351L31 -229L10 -186L19 58Z','#502511',8,'#fffed0')
-      c.restore()
-    }
     ring(0,0,30,gold,7,'#fffdd3')
-  })
-}
-export function glass(type){
-  return paint(256,512,(c,line,ring)=>{
-    let gothic=type===1
-    const frame='#352531'
-    let shape=new Path2D(gothic?'M5 510V200Q5 86 128 2Q251 86 251 200V510Z':'M4 510V76C4 -12 252 -12 252 76V510Z')
-    c.clip(shape)
-    let g=c.createLinearGradient(0,0,0,512)
-    g.addColorStop(0,'#a9431a');g.addColorStop(.65,'#ffe697');g.addColorStop(1,'#ff9335')
-    c.fillStyle=g;c.fillRect(0,0,256,512)
-    if(gothic){
-      for(let x=0;x<256;x+=16)for(let y=0;y<512;y+=24){
-        c.fillStyle=['#c57ec6','#4865b1','#ffba5d','#6cbfff','#dc6258','#243972','#f9c381'][Math.abs(Math.floor(y/24+x/16*3+3*Math.sin(x+y)))%7]
-        c.fillRect(x,y,15,23)
-      }
-      for(let k of [0,120])line('M'+(k+10)+' 510v-243q0 -41 58 -90q58 49 58 90v243',frame,14)
-      ring(128,121,58,frame,15)
-      for(let i=0;i<8;i++)ring(128+34*Math.cos(i*tau/8),121+34*Math.sin(i*tau/8),21,'#563531',6,'#ffd376')
-    }else{
-      for(let i=0;i<55;i++){c.fillStyle='rgba(94,28,12,.08)';c.fillRect(i*5,0,Math.sin(i*43)*6,512)}
-      for(let k=0;k<2;k++){
-        c.save();if(k){c.translate(256,0);c.scale(-1,1)}
-        line('M0 0H70Q56 237 26 320L62 512H0Z','#9f4c2a',3,'#b64f22aa')
-        c.restore()
-      }
-    }
-    for(let i=0;i<5;i++)line('M'+i*64+' 0v512',frame,i%2?5:13)
-    for(let i=1;i<6;i++)line('M0 '+i*85+'h256',frame,i===2?15:6)
-    c.strokeStyle=frame;c.lineWidth=25;c.stroke(shape)
   })
 }
 export function flag(){
@@ -95,19 +60,5 @@ export function flag(){
       c.scale(-1,1)
     }
     ring(0,196,7,'#efc476',4,'#ffda72')
-  })
-}
-export function rose(){
-  return paint(512,512,(c,line,ring)=>{
-    c.translate(256,256)
-    ring(0,0,250,'#b98b58',10,'#182743')
-    for(let i=0;i<16;i++){
-      line('M0 -48Q-67 -153 0 -233Q67 -153 0 -48','#efc578',4,i%2?'#9374cb':'#379dd4')
-      ring(0,-177,22,'#fff3a1',6,'#dc4363')
-      ring(0,-110,12,'#ffa75f',3,'#73c6fb')
-      c.rotate(tau/16)
-    }
-    ring(0,0,59,'#ffe09a',6,'#ed6555')
-    for(let i=0;i<8;i++){ring(0,-33,16,'#ffc980',3,'#ffe587');c.rotate(tau/8)}
   })
 }

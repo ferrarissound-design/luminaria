@@ -1,33 +1,43 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {V,pi,tau,rand,scene,mats,simple,glow,halo,lights,surfaces,camera} from './render.js'
+import {V,pi,tau,rand,scene,mats,simple,halo,lights,surfaces,camera} from './render.js'
+import {paintLight} from './lighting.js'
 import {paint} from './art.js'
 const shapes={
-  box:new T.BoxGeometry(),plane:new T.PlaneGeometry(),
-  round:new T.CylinderGeometry(.5,.5,1,16),cap:new T.CylinderGeometry(.5,.36,1,16),
+  detail:new T.BoxGeometry(),box:new T.BoxGeometry(),plane:new T.PlaneGeometry(),
+  shaft:new T.CylinderGeometry(.5,.5,1,8),round:new T.CylinderGeometry(.5,.5,1,16),cap:new T.CylinderGeometry(.5,.36,1,16),
   spike:new T.ConeGeometry(.5,1,8),pyramid:new T.ConeGeometry(.705,1,4).rotateY(pi/4),
   orb:new T.SphereGeometry(.5,8,5),leaf:new T.IcosahedronGeometry(.5,0),
   jewel:new T.OctahedronGeometry(.5),hoop:new T.TorusGeometry(.495,.013,6,48),
   cloth:new T.PlaneGeometry(1,1,10,16)
 }
-const batches=new Map(),lods=[],flickers=[],flags=[],waterfalls=[]
+const batches=new Map(),lods=[],flags=[],waterfalls=[]
 const lastView=new V(500,500,500),lastFacing=new V(),facing=new V()
 const frustum=new T.Frustum(),projection=new T.Matrix4()
 function cluster(mesh,items,shape,m){
-  // Keep one draw per material/shape and cull 18 m cells inside the instance buffers.
+  // Cull finer cells for small ornaments. Leave a margin for camera movement between updates.
   const cells=new Map()
   items.forEach(([mat],i)=>{
-    const a=mat.elements,x=Math.floor(a[12]/18),z=Math.floor(a[14]/18)
+    const a=mat.elements
     let w=Math.hypot(a[0],a[1],a[2]),h=Math.hypot(a[4],a[5],a[6]),d=Math.hypot(a[8],a[9],a[10])
     let radius=Math.max(w,h,d)
     let range=radius>3.4?330:radius>1.7?148:radius>.7?82:47
     if(shape==='box'&&Math.min(w,h,d)<.19&&radius<4)range=54
     if(shape==='plane'&&m==='leaves')range=98
-    if(m==='window')range=185
+    if(m==='haze')range=radius>10?190:46
+    if(m==='window')range=135
+    if(m.startsWith('shop'))range=55
+    if(m==='books'||m==='apothecary')range=120
+    if(shape==='leaf')range=radius<.25?21:43
+    if(shape==='orb'&&radius<1.5)range=radius<.6?30:59
+    if(shape==='detail')range=radius>3.3?66:radius>.9?39:23
+    if(m==='ironwork')range=39
     if(m==='lightpool'||m==='shadow')range=45
+    if(m==='window'&&a[14]<-130)range=240
     if(range===330&&radius>17)return add('wide',i,0,0,0,500,500)
-    const y=Math.floor(a[13]/20)
-    add([x,z,y,range].join(),i,x*18+9,y*20+10,z*18+9,range,24)
+    const span=range<83?9:18
+    const x=Math.floor(a[12]/span),y=Math.floor(a[13]/span),z=Math.floor(a[14]/span)
+    add([x,z,y,range].join(),i,(x+.5)*span,(y+.5)*span,(z+.5)*span,range,span===9?14:26)
   })
   function add(key,i,x,y,z,range,radius){
     if(!cells.has(key))cells.set(key,{sphere:new T.Sphere(new V(x,y,z),radius),range,list:[]})
@@ -37,7 +47,7 @@ function cluster(mesh,items,shape,m){
   lods.push(()=>{
     let count=0
     for(const {sphere,range,list} of cells.values()){
-      if(sphere.distanceToPoint(camera.position)>range||!frustum.intersectsSphere(sphere))continue
+      if(sphere.center.distanceToSquared(camera.position)>(range+sphere.radius)**2||!frustum.intersectsSphere(sphere))continue
       for(const i of list){
         for(let k=0;k<16;k++)mesh.instanceMatrix.array[count*16+k]=matrices[i*16+k]
         for(let k=0;k<3;k++)mesh.instanceColor.array[count*3+k]=colors[i*3+k]
@@ -67,6 +77,7 @@ function pos(x,y,z){return new V(x,y,z).applyMatrix4(root)}
 function part(shape,m,x,y,z,w,h,d,c=0xffffff,rx=0,ry=0,rz=0){
   dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(rx,ry,rz,'YXZ');dummy.updateMatrix()
   let mat=root.clone().multiply(dummy.matrix)
+  if(shape==='round'&&w<.8&&m!=='stone')shape='shaft'
   if(shape==='orb'&&w<.2&&h<.3)shape='leaf'
   let key=shape+m
   if(!batches.has(key))batches.set(key,{shape,m,items:[]})
@@ -88,9 +99,9 @@ function bake(){
     const mesh=new T.InstancedMesh(shapes[shape],mats[m],items.length)
     items.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new T.Color(color))})
     mesh.receiveShadow=true
-    mesh.castShadow=!['plane','leaf','cloth','hoop'].includes(shape)&&m!=='lit'
+    mesh.castShadow=!['plane','leaf','cloth','hoop','detail'].includes(shape)&&m!=='lit'
     mesh.computeBoundingSphere()
-    if(items.length>75)cluster(mesh,items,shape,m)
+    if(items.length>75||shape==='plane')cluster(mesh,items,shape,m)
     scene.add(mesh)
   }
   batches.clear()
@@ -113,8 +124,8 @@ function pool(x,z,w,d,lit=false,y=.02){
 }
 function aura(x,y,z,col,size,opacity){
   const v=pos(x,y,z)
-  let s=glow(v.x,v.y,v.z,col,size,opacity)
-  flickers.push(s);return v
+  plane('haze',x,y,z,size,size,new T.Color(col).multiplyScalar(opacity))
+  return v
 }
 function finial(x,y,z,w,h){
   part('spike','roof',x,y+h*.46,z,w,h*.92,w,slate)
@@ -143,20 +154,149 @@ function lamp(x,z,y=0){
     })
     part('spike','flat',0,4.15,0,.86,.43,.86,iron)
     orb('gold',0,4.43,0,.13,.27,.13)
-    lights.push(aura(0,3.48,0,0xff7923,4.6,.68))
+    paintLight(0,pos(0,0,0),6.85,6.85,1)
+    lights.push(aura(0,3.48,0,0xff9744,5.45,.53))
+    aura(0,3.48,0,0xffbf64,1.66,.8)
     pool(0,0,7,7,true);pool(0,0,1.8,1.8)
   })
 }
-function windowBay(x,y,z,w,h,gothic=false){
+// Short-range trim uses one instanced draw and never enters the shadow map.
+const detail=(x,y,z,w,h,d,c,tilt=0)=>part('detail','flat',x,y,z,w,h,d,c,0,0,tilt)
+function brace(x1,y1,x2,y2,z,width,depth,color){
+  detail((x1+x2)/2,(y1+y2)/2,z,Math.hypot(x1-x2,y1-y2),width,depth,color,Math.atan2(y2-y1,x2-x1))
+}
+function lantern(x,y,z){
+  detail(x,y+.19,z-.16,.062,.075,.48,iron)
+  detail(x,y,z,.25,.42,.25,iron)
+  box('lit',x,y,z+.015,.221,.335,.267,0xffdb93)
+  for(const s of [-1,1])detail(x+s*.102,y,z+.159,.022,.36,.026,iron)
+  detail(x,y+.2,z,.34,.055,.34,bronze)
+  detail(x,y-.2,z,.32,.065,.32,bronze)
+  part('pyramid','flat',x,y+.303,z,.35,.17,.35,iron)
+  plane('lightpool',x,y,z+.18,1.74,1.74,0xffb562)
+}
+function windowBay(x,y,z,w,h,gothic=false,style=0){
   const lit=rand()
-  const color=gothic?0xffffff:lit<.21?0x524767:lit<.42?0xd69376:0xffdaaf
+  const color=gothic?0xffefdd:lit<.27?0x41476a:lit<.47?0xc49989:lit<.81?0xffefcd:0xffcd8a
   plane(gothic?'glass':'window',x,y,z+.03,w,h,color)
-  for(let side of [-1,1])box('flat',x+side*w*.51,y-h*.08,z,.105,h*.84,.21,trim)
+  const edge=gothic?.15:.095
+  for(const s of [-1,1]){
+    box('flat',x+s*(w*.5+.02),y-h*.08,z,edge,h*.84,.215,trim)
+    if(!gothic){
+      detail(x+s*(w*.5-.033),y,z+.075,.054,h,.078,0x432a22)
+      detail(x+s*w*.44,y-h*.59,z+.06,.14,.26,.26,0x857263)
+      if(style===1){
+        const sx=x+s*(w*.5+.29)
+        detail(sx,y,z+.09,.38,h*.98,.083,0x37464a)
+        for(const k of [-1,0,1])detail(sx,y+k*h*.4,z+.15,.39,.066,.076,0x222d31)
+        for(const k of [-1,1])detail(sx+k*.15,y,z+.146,.05,h*.98,.044,0x54635d)
+      }
+    }
+  }
   band(x,y-h*.5,z,w+.36,.41,trim,.16)
   if(!gothic){
     band(x,y+h*.49,z,w+.35,.33,cream,.14)
-    if(lit>.55)plane('lightpool',x,y,z+.08,w*2.5,h*1.7,0xffac54)
-  }else for(let side of [-1,1])box('flat',x+side*w*.25,y+h*.34,z,.14,Math.hypot(h*.36,w*.5),.35,cream,0,0,side*Math.atan(w*1.45/h))
+    detail(x,y+h*.436,z+.09,w-.06,.075,.08,dark)
+    detail(x,y+h*.49+.087,z+.04,w+.46,.065,.37,0x9f8b70)
+    detail(x,y+h*.47,z+.17,.135,.227,.12,trim)
+    if(lit>.53)plane('lightpool',x,y,z+.144,w*2.09,h*1.67,0xffba6b)
+  }else{
+    for(const s of [-1,1]){
+      const head=y+h*.5,base=y+h*.17
+      const a=x+s*w*.5,b=x+s*w*.347
+      brace(a,base,b,head-h*.145,z+.032,edge*1.24,.38,trim)
+      brace(b,head-h*.145,x,head,z+.032,edge*1.24,.38,cream)
+      detail(x+s*(w*.5+.02),base,z+.04,edge*1.87,.25,.46,bronze)
+    }
+    detail(x,y-h*.156,z+.048,w*.047,h*.68,.19,0x504346)
+    if(h>6)plane('lightpool',x,y,z+.12,w*1.8,h*1.24,0xe19bb4)
+  }
+}
+
+// Recessed, framed display cases, carved wood doors and stone plinths.
+function storefront(w,f,shop,style,tints){
+  const front=shop>=0,paint=[0x274a43,0x552e34,0x2a3850,0x49322a,0x433945][style]
+  const lintel=front?paint:0x46382d
+  const orientation=Math.atan2(root.elements[8],root.elements[0])
+  paintLight(3,pos(0,0,f-.16),w*.77,1.36,.95,orientation)
+  detail(0,3.4,f+.07,w,.51,.25,lintel)
+  detail(0,3.72,f+.07,w+.2,.105,.49,0x987352)
+  detail(0,3.17,f+.11,w,.055,.25,bronze)
+  for(const s of [-1,1]){
+    const x=s*w*.291,bay=w*.303
+    // Preserve the layout RNG used by the street generator.
+    const lit=tints[s<0?0:1]
+    if(front){
+      plane(shop===1||shop===2?'apothecary':'books',x,1.826,f+.029,bay,2.16,
+        lit>.5?0xfff2dc:0xf7c691)
+      paintLight(1,pos(x,0,f+.28),bay*.97,3.75,.78,orientation)
+      plane('lightpool',x,1.81,f+.079,bay*1.64,3.42,0xffbc69)
+      detail(x,.56,f+.046,bay,.46,.2,lintel)
+      for(const k of [-1,0,1]){
+        const xx=x+k*bay*.32
+        detail(xx,.55,f+.151,bay*.289,.31,.045,0x90704d)
+        detail(xx,.55,f+.178,bay*.276,.27,.026,paint)
+      }
+      for(const k of [-1,1]){
+        detail(x+k*bay/6,1.82,f+.103,.08,2.17,.12,lintel)
+        detail(x+k*bay/6,1.82,f+.172,.017,2.17,.03,bronze)
+      }
+    }else plane('window',x,1.81,f+.025,bay,2.17,lit>.4?0xe5ccaa:0x393651)
+    detail(x,.746,f+.08,bay+.33,.115,.42,0xb99978)
+    detail(x,2.96,f+.085,bay+.4,.17,.36,lintel)
+    detail(x,3.06,f+.096,bay+.46,.055,.4,bronze)
+    for(const k of [-1,1]){
+      const xx=x+k*(bay*.5+.063)
+      detail(xx,1.8,f+.089,.21,2.8,.25,lintel)
+      detail(xx,1.8,f+.228,.088,2.62,.05,0x866343)
+      for(const y of [.56,2.85,3.04])detail(xx,y,f+.12,.31,.12,.35,y===2.85?bronze:lintel)
+    }
+    const pillar=s*(w*.5-.16)
+    box('stone',pillar,1.86,f,.4,3.44,.36,trim)
+    for(let i=0;i<7;i++)detail(pillar, .63+i*.398,f+.13,i%2?.48:.37,.368,.22,i%2?0x978778:0xb19b84)
+  }
+  box('wood',0,1.59,f,1.76,2.91,.16,0x995f36)
+  plane('window',0,2.44,f+.1,1.36,.75,0xffe7bd)
+  for(const s of [-1,1]){
+    detail(s*.889,1.62,f+.11,.157,2.99,.24,lintel)
+    detail(s*.783,1.6,f+.118,.042,2.82,.083,bronze)
+    for(const y of [.76,1.57]){
+      detail(s*.355,y,f+.113,.621,.71,.059,0x8d5e3e)
+      detail(s*.355,y,f+.154,.55,.64,.028,0x361f1e)
+      detail(s*.355,y,f+.173,.46,.54,.024,0x68412b)
+    }
+    if(front)lantern(s*1.053,2.32,f+.43)
+  }
+  for(const y of [.21,2.02,2.86])detail(0,y,f+.13,1.66,.092,.11,lintel)
+  detail(0,3.021,f+.082,2.32,.17,.47,lintel)
+  detail(0,.084,f+.13,2.01,.168,.46,trim)
+  detail(0,.19,f+.083,1.87,.098,.32,cream)
+  detail(.178,1.27,f+.203,.117,.253,.039,bronze)
+  orb('gold',.178,1.29,f+.259,.113,.113,.136)
+}
+function gableTrim(w,h,rh,f,timber,style){
+  const rim=timber?0x3d2821:0x887365
+  for(const s of [-1,1]){
+    brace(0,h+rh,s*w*.52,h-.04,f+.173,.264,.23,rim)
+    brace(0,h+rh-.3,s*w*.485,h-.035,f+.18,.065,.27,0xc19a68)
+    if(timber){
+      for(let i=1;i<=3;i++){
+        const x=i*w*.105
+        const l=rh*(1-2*x/w)
+        detail(s*x,h+l/2,f+.044,.154,l,.173,dark)
+      }
+      brace(s*w*.418,h+.15,s*w*.118,h+rh*.64,f+.064,.165,.18,dark)
+      brace(s*w*.13,h+.15,s*w*.326,h+rh*.318,f+.062,.124,.18,dark)
+    }else{
+      for(let k=1;k<6;k++)detail(s*(.77+k*.58),h+.216,f+.06,.226,.426,.29,trim)
+    }
+  }
+  detail(0,h+rh*.81,f+.046,.147,rh*.394,.2,rim)
+  detail(0,h+rh*.68,f+.173,.38,.38,.16,bronze,pi/4)
+  if(style%2===0){
+    detail(0,h+rh+.54,f+.16,.066,1.55,.062,iron)
+    part('jewel','gold',0,h+rh+.84,f+.16,.26,.55,.26)
+  }
 }
 const signs=['GRIMOIRE','HERBARIUM','LUMEN','AURUM','VESPERS']
 function house(x,z,w,d,n,a=0,base=0){
@@ -164,6 +304,7 @@ function house(x,z,w,d,n,a=0,base=0){
     const H=n*3.42+.35,f=d/2,steep=.72+rand()*.58,rh=w*.5*steep
     const timber=rand()>.48,roof=rand()>.69?0xba5133:rand()>.4?slate:0x44455b
     const wall=[0xdbbfa0,0xaf9384,0xd5c8ae,0xe2d5ba,0xbdafae,0xa28475][Math.floor(rand()*6)]
+    const style=Math.abs(Math.floor(11*x+17*z))%5
     block(0,0,w,d,true)
     box('stone',0,1.54,0,w,4.4,d,0xd3c6b8)
     box(timber?'stucco':'stone',0,H/2+1.8,0,w+.22,H-3.6,d+.25,wall)
@@ -186,42 +327,84 @@ function house(x,z,w,d,n,a=0,base=0){
     part('gable',timber?'stucco':'stone',0,H,0,w,rh,d+.24,wall)
     box('flat',w*.24,H+rh*.77,-d*.2,.83,rh*.75,1,0x927267)
     band(w*.24,H+rh*1.15,-d*.2,1.03,1.21,dark)
+    for(const s of [-1,1]){
+      // Ridge cap, clustered clay pots and copper rain gutters.
+      detail(w*.24,H+rh*1.15+s*.14,-d*.2,.93,.08,1.14,trim)
+      detail(w*.24+s*.21,H+rh*1.15+.36,-d*.2,.26,.62,.28,0x97563c)
+      detail(w*.24+s*.21,H+rh*1.15+.67,-d*.2,.34,.115,.36,0x633937)
+      detail(s*(w/2+.25),H-.15,0,.24,.23,d+.79,0x53403b)
+    }
+    detail(0,H+rh+.079,0,.31,.22,d+1.12,0x69423a)
+    for(let i=-1;i<=1;i++){
+      // Vary depth and height of the small attic dormers along each roof.
+      if((style===2&&i!==0)||(style!==2&&i===0))continue
+      const dz=i*d*.261,ry=H+rh*.41
+      for(const s of [-1,1])place(s*w*.347,ry,dz,s*pi/2,()=>{
+        detail(0,.16,-.45,1.41,1.25,1.52,0x736051)
+        detail(0,.16,.33,1.08,1.17,.09,dark)
+        plane('window',0,.153,.39,.78,.93,style%2?0xebc18d:0x727085)
+        for(const j of [-1,1])detail(j*.39,.98,-.34,1.12,.127,1.97,slate,-j*.65)
+        detail(0,.812,.21,.951,.951,.22,0x554038,pi/4)
+      })
+    }
     for(let j=0;j<2;j++)place(0,0,0,j*pi,()=>{
       const front=f+.18,k=Math.max(2,Math.floor(w/2.28))
+      gableTrim(w,H,rh,front,timber,style)
       windowBay(0,H+rh*.34,front,1.05,1.7)
+      for(const side of [-1,1]){
+        const x=side*(w*.5-.16)
+        detail(x,H*.49,front+.15,.106,H*.98,.112,0x483730)
+        for(let y=4;y<H-.3;y+=3.42)detail(x,y,front+.145,.167,.088,.18,bronze)
+      }
       for(let level=1;level<n;level++){
         let y=level*3.42+1.82
         if(timber||level===n-1)band(0,y-1.66,0,w+.33,d+.4,timber?dark:trim,.16)
         for(let i=0;i<k;i++){
           const X=(i-(k-1)/2)*w/k
-          windowBay(X,y,front,1.22,2.08)
+          windowBay(X,y,front,1.22,2.08,false,(style+level)%3===0?1:0)
           if(timber){
             for(let s of [-1,1])box('wood',X+s*.49*w/k,y,front,.174,3.42,.18,dark)
             box('wood',X,y-1.36,front,w/k,.11,.13,dark,0,0,i%2?.23:-.23)
+            for(const side of [-1,1])brace(X+side*w/k*.49,y+.44,X+side*.4,y+1.74,front+.089,.106,.12,dark)
+          }else if(i===0||i===k-1){
+            for(let slot=0;slot<6;slot++){
+              const side=i===0?-1:1
+              detail(side*(w*.5-.137),y-1.45+slot*.57,front,.36+slot%2*.22,.54,.238,trim)
+            }
           }
         }
         if(!timber&&rand()<.45){
           band(0,y-1.15,front+.45,w*.84,1.04,trim)
           band(0,y-.25,front+.95,w*.84,.09,iron,.085)
-          for(let X=-w*.42;X<w*.42;X+=.21)box('flat',X,y-.67,front+.95,.044,.88,.045,iron)
+          const panels=Math.ceil(w*.91)
+          for(let k=0;k<panels;k++){
+            const xx=w*.84*((k+.5)/panels-.5)
+            plane('ironwork',xx,y-.68,front+.95,w*.84/panels,.86)
+            if(k%2===0)brace(xx-.208,y-1.58,xx+.208,y-1.18,front+.57,.236,.68,trim)
+          }
+          for(const sign of [-1,1])plane('ironwork',sign*w*.42,y-.68,front+.5,.93,.86,0xffffff,0,pi/2)
         }
       }
-      for(let s of [-1,1]){
-        box('flat',s*(w*.5-.16),1.86,front,.4,3.44,.36,trim)
-        windowBay(s*w*.291,1.78,front,w*.29,2.52)
-      }
-      box('wood',0,1.46,front,1.61,2.92,.16,0x614347)
-      plane('window',0,2.24,front+.1,1.21,.9,0xffce7e)
-      orb('gold',.5,1.14,front+.13,.115,.115,.115)
+      const tints=[rand(),rand()]
+      const shop=j===0?Math.floor(rand()*5):-1
+      storefront(w,front,shop,style,tints)
       if(j===0){
-        let name='shop'+Math.floor(rand()*5)
-        plane(name,0,3.55,front+.33,3.65,.72)
+        const name='shop'+shop
+        detail(0,3.55,front+.272,3.81,.826,.124,0x523822)
+        plane(name,0,3.55,front+.346,3.65,.72)
         if(rand()<.59){
           const center=pos(0,2.98,front+.88),m=root.elements
           awnings.push({x:center.x,z:center.z,y:center.y,
             w:Math.abs(m[0])*w*.44+Math.abs(m[8])*.88,
             d:Math.abs(m[2])*w*.44+Math.abs(m[10])*.88})
-          for(let i=0;i<13;i++)box('flat',(i-6)*w*.066,2.98,front+.88,w*.067,.083,1.73,i%2?0xf3d7a0:0x773237,.31)
+          for(let i=0;i<13;i++){
+            const tint=i%2?0xcaae85:[0x35534d,0x68303a,0x243754,0x71323b,0x473451][style]
+            box('flat',(i-6)*w*.066,2.98,front+.88,w*.067,.083,1.73,tint,.31)
+            detail((i-6)*w*.066,2.626,front+1.694,w*.066,.185,.052,tint)
+          }
+          for(const sign of [-1,1])place(sign*w*.392,2.67,front+.05,pi/2,()=>{
+            brace(0,-.51,-1.45,.03,0,.055,.047,iron)
+          })
         }else{
           box('flat',-w*.42,4.96,front+1.1,.08,.08,2.3,iron)
           place(-w*.42,4.96,front+1.52,pi/2,()=>banner(0,0,0,.97))
@@ -229,7 +412,13 @@ function house(x,z,w,d,n,a=0,base=0){
       }
     })
     for(let s of [-1,1])place(s*(w*.5+.16),0,0,s*pi/2,()=>{
-      for(let i=0;i<3;i++)for(let l=0;l<n;l++)plane('window',(i-1)*d*.3,l*3.42+1.82,.02,1.19,2.13,rand()>.43?0xffdaaa:0x544765)
+      for(let i=0;i<3;i++)for(let l=0;l<n;l++){
+        const x=(i-1)*d*.3,y=l*3.42+1.82
+        plane('window',x,y,.02,1.19,2.13,rand()>.43?0xffdaaa:0x544765)
+        detail(x,y-1.07,.013,1.52,.145,.31,trim)
+        detail(x,y+1.07,.017,1.47,.155,.27,trim)
+        for(const s of [-1,1])detail(x+s*.636,y,.009,.105,2.14,.16,timber?dark:trim)
+      }
     })
   })
 }
@@ -239,20 +428,84 @@ function arch(x,y,z,r,depth,thickness=.52){
     box('stone',x+Math.cos(a)*r,y+Math.sin(a)*r,z,thickness,r*pi/22.6,depth,k%2?cream:trim,0,0,a)
   }
 }
+// Repeated archivolts follow the quadratic profile of the oak doors.
+function entrance(z,width,height){
+  rand() // Keep the original bay's slot in the seeded city layout.
+  const spring=height*.55
+  plane('portal',0,height*.5+.04,z,width,height)
+  const direction=Math.atan2(root.elements[8],root.elements[0])
+  paintLight(3,pos(0,0,z),width,1.42,.86,direction)
+  paintLight(1,pos(0,0,z+.56),width*.66,4.9,.46,direction)
+  for(const side of [-1,1]){
+    for(let i=0;i<4;i++){
+      const x=side*(width*.5+.13+i*.49),depth=z+.13+i*.16
+      const tone=[0x998773,cream,0x89745f,0xc6b499][i]
+      cyl('stone',x,spring*.5,depth,.52,spring,tone)
+      for(const [y,h,w] of [[.52,1.04,.62],[1.05,.15,.68],[spring-.16,.36,.67],[spring+.11,.16,.74]]){
+        box('stone',x,y,depth,w,h,w,tone)
+      }
+      for(const y of [1.19,spring-.4])cyl('gold',x,y,depth,.57,.1)
+      let a=x,b=spring
+      for(let j=1;j<=10;j++){
+        const u=j*.1,v=x*(1-u*u),y=spring+(.45*height+.16+i*.57)*u*(1.3-.3*u)
+        box('stone',(a+v)/2,(b+y)/2,depth,Math.hypot(a-v,b-y)+.035,.53,.55,j%2?tone:trim,0,0,Math.atan2(y-b,v-a))
+        a=v;b=y
+      }
+    }
+    const x=side*(width*.5+1.6)
+    lantern(x,3,z+1.12)
+    aura(x,3,z+1.23,0xffb144,5,.63)
+    paintLight(0,pos(x,0,z+.83),3.9,4.5,.91,direction)
+    paintLight(2,pos(x,0,z),3.8,2.65,1,direction)
+  }
+  part('jewel','gold',0,height+1,z+.98,.8,1.55,.47)
+}
+const hands=new T.InstancedMesh(new T.PlaneGeometry(),simple(0xffffff,{map:clockHand(),alphaTest:.45}),8)
+function clockHand(){
+  return paint(128,512,(c,line,ring)=>{
+    c.translate(64,399)
+    line('M0 86L-23 55L-11 -205L-31 -244L0 -390L31 -244L11 -205L23 55Z','#431d13',10,'#fff4b0')
+    line('M0 55V-322','#d97a1d',5)
+    ring(0,-246,15,'#703713',6,'#abdfef')
+    ring(0,0,30,'#8b4915',6,'#fff8c1')
+  })
+}
+let lastTick=0
+function turnClock(t){
+  const minutes=10*60+9+t/10
+  for(let i=0;i<4;i++){
+    const angle=i*pi/2
+    for(let j=0;j<2;j++){
+      const rot=-minutes*tau/(j?60:720),length=j?8.71:6.47
+      dummy.rotation.set(0,angle,rot,'YXZ')
+      dummy.position.set(0,0,0)
+      dummy.translateY(length*143/512)
+      dummy.position.x+=6+(8.97+j*.1)*Math.sin(angle)
+      dummy.position.y+=52
+      dummy.position.z+=-78+(8.97+j*.1)*Math.cos(angle)
+      dummy.scale.set(2.16,length,1)
+      dummy.updateMatrix()
+      hands.setMatrixAt(2*i+j,dummy.matrix)
+    }
+  }
+  hands.instanceMatrix.needsUpdate=true
+}
 function clock(){
+  turnClock(0)
+  hands.frustumCulled=false
+  scene.add(hands)
   place(6,0,-78,0,()=>{
     block(0,0,17,17,true)
     box('stone',0,36,0,16,72,16,cream)
-    for(let h of [1,4,15,17,36,40,43,61,63,71,73]){
+    for(let h of [15,17,36,40,43,61,63,71,73]){
       band(0,h,0,18.6,18.6,trim,.83)
       band(0,h+.53,0,18.1,18.1,bronze,.2)
     }
     for(let i=0;i<4;i++)place(0,0,0,i*pi/2,()=>{
-      for(let s of [-1,1]){
-        box('stone',s*7.65,38,7.65,1.72,76,1.72,cream)
-        for(let y of [14,35,42,62,75])band(s*7.65,y,7.65,2.42,2.42,trim,.6)
-        finial(s*7.65,75,7.65,2.62,12)
-      }
+      // The next face supplies the other corner.
+      box('stone',7.65,38,7.65,1.72,76,1.72,cream)
+      for(let y of [14,35,42,62,75])band(7.65,y,7.65,2.42,2.42,trim,.6)
+      finial(7.65,75,7.65,2.62,12)
       for(let k=-2;k<=2;k++){
         windowBay(2.53*k,26,8.13,1.85,14,true)
         windowBay(2.53*k,67,8.13,1.8,6.7,true)
@@ -271,7 +524,16 @@ function clock(){
       part('hoop','gold',0,52,8.6,16,16,10)
       aura(0,52,9.3,0xffb13b,33,.17)
       for(let j of [-1,1])banner(j*5,14,8.8,3.51)
-      windowBay(0,6,8.2,6.8,12,true)
+      for(const side of [-1,1])for(const h of [.66,1.2,4])band(side*7.07,h,8.51,3.45,1.27,trim,h<1?.73:.32)
+      entrance(8.16,6.45,11.72)
+      for(const s of [-1,1]){
+        paintLight(2,pos(s*7,0,8.5),3.6,3.6,1)
+        for(const y of [24,30,49,55,68])part('jewel','gold',s*7.8,y,9.32,.66,2,.65)
+        for(const j of [-1,1]){
+          part('jewel','lit',s*6.6,52+j*6.53,9.03,1.08,1.09,.47,0xffcf6f)
+          box('gold',s*4.9,52+j*4.94,8.26,5.08,.19,.38,0xffffff,0,0,-s*j*pi/4)
+        }
+      }
     })
     part('pyramid','roof',0,78,0,19.7,10,19.7,slate)
     cyl('stone',0,83,0,8,8,cream)
@@ -318,8 +580,35 @@ function cathedral(){
       part('hoop','gold',0,y,17,r,r,9)
     }
     for(let i=-3;i<=3;i++)windowBay(i*1.86,12.8,16.6,1.16,4.53,true)
-    windowBay(0,4,16.65,7.1,8,true)
-    for(let i=0;i<3;i++)arch(0,4,17+i*.18,4+i*.65,.72,.6)
+    entrance(16.66,6.58,7.95)
+    for(const y of [10.07,15.38,28.78]){
+      band(0,y,16.8,14.47,.86,cream,.34)
+      band(0,y-.25,16.72,14.42,.58,bronze,.11)
+      for(let k=-8;k<=8;k++)box('stone',k*.824,y-.54,16.78,.32,.59,.57,trim)
+    }
+    for(let i=0;i<32;i++){
+      const a=tau*i/32
+      box('stone',Math.cos(a)*6.24,22+Math.sin(a)*6.24,16.73,.53,1.23,.59,i%2?cream:trim,0,0,a)
+      if(i%2===0)part('jewel','gold',Math.cos(a)*5.9,22+Math.sin(a)*5.9,17.11,.36,.46,.31)
+    }
+    for(const side of [-1,1]){
+      for(const x of [7.3,14.7]){
+        paintLight(2,pos(x*side,0,18.45),3.34,3.1,1)
+        for(let j=0;j<3;j++){
+          const h=10-j*2.42
+          box('stone',x*side,h/2,18.24+j*.36,1.52-j*.23,h,.91,cream)
+          band(x*side,h,18.31+j*.36,1.77-j*.23,1.13,trim,.33)
+        }
+      }
+      paintLight(0,pos(side*11,0,19),4.23,6,.6)
+      for(const z of [-7,-3,1,5,9])paintLight(2,pos(side*16,0,z),3.5,1.84,.97)
+      for(let i=0;i<2;i++){
+        const x=side*(3.51+i*2.54),h=34.64-i*3.4
+        box('stone',x,(h+29)*.5,16.81,.59,h-29,.6,trim)
+        finial(x,h,16.8,1.08,3.31)
+      }
+    }
+    aura(0,22,17.42,0xffac6f,16,.19)
     finial(0,39.55,16.38,1.32,5)
   })
 }
@@ -385,7 +674,15 @@ function castle(){
       cyl('stone',x,30+h/2,z,w,h,cream)
       cyl('flat',x,30+h,z,w+1.2,1.8,trim)
       finial(x,31+h,z,w+1.9,12+rand()*15)
-      for(let j=0;j<4;j++)plane('window',x,30+h-4-j*4,z+w*.51,1,2.7)
+      // A lit arcade underneath the crown of each keep.
+      for(let n=-2;n<=2;n++)place(x,30+h,z,n*.58,()=>{
+        plane('window',0,-3.18,w*.51,1.29,3.46,n===0||i%3?0xffce82:0x625775)
+        if(n%2===0)plane('window',0,-8.72,w*.51,1.03,3.74,0xffd8ae)
+        if(n===0)plane('window',0,-14.2,w*.51,1,2.7)
+        box('stone',-w*.14,-2.91,w*.476,.47,4.1,.48,trim)
+      })
+      cyl('stone',x,30+h-5.57,z,w+.68,.62,cream)
+      cyl('gold',x,30+h-5.19,z,w+.56,.18)
     }
   })
 }
@@ -417,8 +714,22 @@ function canal(){
       for(let s of [-1,1]){
         let H=.48+X*X*.026
         box('stone',14+X,y-H*.5,z+s*2.94,.76,H,.5,trim)
-        box('flat',14+X,y+.92,z+s*2.94,.76,.18,.56,cream,0,0,angle)
-        box('stone',14+X,y+.46,z+s*2.94,.29,.91,.29,trim)
+        box('stone',14+X,y+.92,z+s*2.94,.737,.18,.56,cream,0,0,angle)
+        const post=i%4===0
+        const width=post?.5:.23,depth=z+s*2.94
+        box('stone',14+X,y+.46,depth,width,.91,width,trim)
+        for(const sign of [-1,1])detail(14+X,y+.465+sign*.305,depth,width+.105,.125,width+.105,0x8f7e6f)
+        if(post){
+          detail(14+X,y+1.07,depth,.62,.155,.62,0x92816f,angle)
+          part('pyramid','gold',14+X,y+1.19,depth,.43,.16,.43)
+        }else{
+          detail(14+X,y+.47,depth,.307,.117,.307,0x847262)
+        }
+        detail(14+X,y-H+.19,z+s*3.21,.724,.42,.24,i%2?trim:cream,Math.atan(-.08*X))
+        if(i===0){
+          part('jewel','gold',14,y-.17,z+s*3.4,.86,1.27,.27)
+          paintLight(2,pos(14,0,depth),3.45,2.4,.46)
+        }
       }
     }
     for(let s of [-1,1])for(let j of [-1,1])lamp(14+s*7,z+j*2.94,.47)
@@ -531,6 +842,23 @@ function gate(x,z,a){
     }
     box('stone',0,9.5,0,9,2.26,4.69,trim)
     band(0,10.81,0,12,5.3)
+    for(const side of [-1,1])place(0,0,0,side<0?pi:0,()=>{
+      for(let j=0;j<19;j++){
+        const a=(j+.5)*pi/19
+        const key=j===9
+        box('stone',4.41*Math.cos(a),4+4.41*Math.sin(a),2.5,key?1.24:.89,.75,key?.6:.27,j%2?trim:cream,0,0,a)
+        if(key)part('jewel','gold',0,8.43,2.87,.56,.96,.27)
+      }
+      for(let j=-3;j<=3;j++)detail(j*1.04+.5,9.67,2.51,.13,1.57,.29,trim)
+      for(const x of [-4.41,4.41]){
+        box('stone',x,2,2.52,.72,4,.45,cream)
+        band(x,4.06,2.58,1.2,.9,cream,.41)
+        lantern(x,3.42,3.04)
+        aura(x,3.46,3.16,0xffac50,4.44,.55)
+        paintLight(0,pos(x,0,3),4.12,4.12,.86)
+        paintLight(2,pos(x,0,2.5),2.88,2.88,.92)
+      }
+    })
     for(let i=-3;i<=3;i++)for(let s of [-1,1])plane('window',i*1.04,9.62,s*2.4,.53,1.41)
   })
 }
@@ -541,6 +869,13 @@ export function ground(x,z){
 }
 export function open(x,z,r=.35,cam=false,height=0){
   if(x< -91||x>81||z< -108||z>61)return false
+  // The orbit camera can approach a bridge from the water, below the parapet.
+  if(cam)for(const b of bridges){
+    const dz=Math.abs(b-z),local=x-bend(b)
+    if(dz>3.29+r||Math.abs(local-14)>9+r)continue
+    const top=bridgeHeight(local)+(dz>2.59-r?1.29:0)
+    if(height<top+.12)return false
+  }
   if(cam&&awnings.some(a=>height>a.y-.78&&height<a.y+.7&&Math.abs(x-a.x)<a.w+r&&Math.abs(z-a.z)<a.d+r))return false
   if(!cam&&x>7.49+bend(z)&&x<20.51+bend(z)&&!bridges.some(b=>Math.abs(z-b)<2.47))return false
   return !(cam?walls:obstacles).some(([a,b,w,d,h])=>(cam||height<h)&&Math.abs(x-a)<w*.5+r&&Math.abs(z-b)<d*.5+r)
@@ -564,13 +899,34 @@ export function city(){
       c.beginPath();c.ellipse(128+r*Math.sin(a),128+r*Math.cos(a),3,7,rand()*pi,0,tau);c.fill()
     }
   })})
-  signs.forEach((name,i)=>mats['shop'+i]=simple(0xffffff,{map:paint(512,96,c=>{
-    c.fillStyle='#231d24';c.fillRect(0,0,512,96)
-    c.fillStyle=c.strokeStyle='#fed887';c.lineWidth=4;c.strokeRect(5,5,502,86)
-    c.font='44px serif';c.textAlign='center';c.fillText('✧  '+name+'  ✧',256,64)
+  signs.forEach((name,i)=>mats['shop'+i]=simple(0xffffff,{map:paint(768,144,(c,line,ring)=>{
+    c.fillStyle=['#251623','#102725','#172039','#41211a','#302035'][i];c.fillRect(0,0,768,144)
+    c.strokeStyle='#dda15d';c.lineWidth=6;c.strokeRect(6,6,756,132)
+    c.lineWidth=2;c.strokeRect(15,15,738,114)
+    c.fillStyle='#ffdb8d';c.font='bold 68px serif';c.textAlign='center';c.fillText(name,384,96,458)
+    for(const x of [91,677]){
+      c.save();c.translate(x,72)
+      for(let j=0;j<4;j++){
+        line('M0 0Q-32 -48 0 -29Q32 -48 0 0L0 -48','#d8a362',3)
+        c.rotate(pi/2)
+      }
+      ring(0,0,10,'#f7d389',4,'#e3a745')
+      c.restore()
+    }
   })}))
+  // One instanced camera-facing quad batch for the lamps, including the mirror pass.
+  mats.haze=simple(0xffffff,{map:halo,blending:T.AdditiveBlending,transparent:true,depthWrite:false,fog:false})
+  mats.haze.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
+      vec4 mvPosition=modelViewMatrix*instanceMatrix[3];
+      float size=length(instanceMatrix[0].xyz);
+      mvPosition.xy+=position.xy*size;
+      mvPosition.z+=.47;
+      gl_Position=projectionMatrix*mvPosition;
+    `)
+  }
   mats.shadow=simple(0x03010c,{map:halo,transparent:true,depthWrite:false,opacity:.98})
-  mats.lightpool=simple(0xff9b35,{map:halo,blending:T.AdditiveBlending,transparent:true,depthWrite:false,opacity:.46})
+  mats.lightpool=simple(0xff9b35,{map:halo,blending:T.AdditiveBlending,transparent:true,depthWrite:false,opacity:.32})
   mats.spray=simple(0xbeffff,{transparent:true,opacity:.66,depthWrite:false})
   canal();clock();cathedral();castle();fountain()
   gate(0,-39,0);gate(-40,13,pi/2);gate(43,-32,0)
@@ -643,6 +999,7 @@ export function city(){
   console.log('city',scene.children.length,'objects',obstacles.length,'colliders')
 }
 export function animateCity(t){
+  if(Math.floor(t*4)!==lastTick){turnClock(t);lastTick=Math.floor(t*4)}
   camera.getWorldDirection(facing)
   if(camera.position.distanceToSquared(lastView)>9||facing.dot(lastFacing)<.993){
     lastView.copy(camera.position);lastFacing.copy(facing)
@@ -658,7 +1015,6 @@ export function animateCity(t){
     }
     p.needsUpdate=true
   }
-  for(let s of flickers)s.visible=s.position.distanceToSquared(camera.position)<1700||s.position.y>35
   scene.userData.jewel.rotation.y=t
   scene.userData.jewel.position.y=6.76+.16*Math.sin(1.6*t)
 }
