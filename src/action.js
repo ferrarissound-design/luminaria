@@ -65,6 +65,7 @@ export class Player {
       if(move>.06)this.heading=angle
       this.dashTime=.235;this.cooldown=.68
       if(this.jumps){this.airDash=true;this.vy=0}
+      world.combat?.dodge?.(this)
       event('dash')
     }
     if(pressed.has('jump')&&this.jumps<2&&!this.plunge){

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {V,pi,tau,scene,halo,simple} from './render.js'
+import {fragments} from './stars.js'
 import {paint} from './art.js'
 
 const gold=0xffcd72,blue=0x70eaff,lilac=0xc59bff
@@ -51,7 +52,7 @@ function longsword(){
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-  mesh(blade,geo,simple(0xffffff,{vertexColors:true,side:T.DoubleSide}))
+  const steelBlade=mesh(blade,geo,simple(0xffffff,{vertexColors:true,side:T.DoubleSide}))
   mesh(blade,new T.CylinderGeometry(.018,.022,.31,8),simple(0x452e29)).position.y=-.03
   const brass=new T.MeshStandardMaterial({color:0xf4c27b,metalness:.42,roughness:.31,emissive:0x472810})
   for(const s of [-1,1]){
@@ -63,7 +64,7 @@ function longsword(){
   pommel.scale.set(.036,.055,.036);pommel.position.y=-.18
   const gleam=spark(blade,.33,0xb2e5ff,.73)
   gleam.position.y=1.36
-  return {blade,gleam}
+  return {blade,gleam,steelBlade}
 }
 
 // A narrow cutting edge and streaks fade into the translucent wake.
@@ -84,8 +85,8 @@ function streaks(){
   })
 }
 
-function sword(hero){
-  const {blade,gleam}=longsword()
+function sword(hero,journal,combat){
+  const {blade,gleam,steelBlade}=longsword()
   const trail=new T.BufferGeometry(),N=36
   const position=new T.BufferAttribute(new Float32Array((N+1)*6),3)
   const uv=[],index=[]
@@ -111,13 +112,15 @@ function sword(hero){
     }
     if(hand)hand.localToWorld(blade.position.set(0,.06,0))
     else blade.position.copy(hero.position).add(direction.set(.32,1.14,-.3).applyQuaternion(hero.quaternion))
+    const enchanted=journal.complete||combat.counter
+    steelBlade.material.color.set(enchanted?0xffdc8e:0xffffff)
     const heavy=a.combo===3,v=a.cut*(heavy?1.03:1.38)
     direction.set(-Math.sin(v),-a.cut*a.slope,-Math.cos(v)).normalize()
     if(a.plunge)direction.set(.11,-.86,-.5).normalize()
     direction.applyQuaternion(hero.quaternion)
     blade.quaternion.setFromUnitVectors(up,direction)
     blade.scale.setScalar(a.plunge?1:Math.min(1,a.windup*1.6,(1-a.phase)*5.5))
-    gleam.material.color.set(heavy||a.plunge?gold:0xc0ecff)
+    gleam.material.color.set(enchanted||heavy||a.plunge?gold:0xc0ecff)
     if(a.plunge)return
     gleam.material.opacity=.21+.69*(1-Math.abs(a.cut))
     if(serial!==a.serial){serial=a.serial;count=0}
@@ -127,7 +130,7 @@ function sword(hero){
     if(count<2||a.phase<=.18||a.phase>=.83)return
     const span=Math.min(heavy?.173:.132,a.elapsed-poses[count-1].time)
     arc.visible=true
-    arc.material.color.set(heavy?0xffc284:0xb3e0ff)
+    arc.material.color.set(enchanted?0xffda71:heavy?0xffc284:0xb3e0ff)
     arc.material.opacity=T.MathUtils.smoothstep(a.phase,.18,.36)*(1-T.MathUtils.smoothstep(a.phase,.57,.83))
     let j=1
     for(let i=0;i<=N;i++){
@@ -143,12 +146,76 @@ function sword(hero){
     position.needsUpdate=true
   }
 }
-export function effects(hero){
-  const swing=sword(hero)
+// A shared brass orrery with a faceted core. Only nearby, unclaimed pieces
+// are attached to the scene and animated.
+function starPieces(journal,ground,ink){
+  const brass=simple(0xffdc8d),edge=simple(0xfff4ca)
+  const circle=new T.TorusGeometry(.38,.014,6,48)
+  const gem=new T.OctahedronGeometry(1)
+  const colors=[]
+  const palette=[0xbdfcff,0x439dca,0x7affff,0x2876c7,0x97f7ff,0x519cfa,0xeaffff,0x5abee1]
+  for(const c of palette){
+    for(const k of [1.55,.8,1.1]){
+      const color=new T.Color(c).multiplyScalar(k)
+      colors.push(color.r,color.g,color.b)
+    }
+  }
+  gem.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  const facet=simple(0xffffff,{vertexColors:true})
+  const seal=light(0xffd67b,.7,ink)
+  const marks=new T.InstancedMesh(crystal,edge,12),dummy=new T.Object3D()
+  for(let i=0;i<12;i++){
+    const a=tau*i/12
+    dummy.position.set(Math.sin(a)*.38,Math.cos(a)*.38,0)
+    dummy.rotation.z=-a
+    dummy.scale.set(.027,i%3?.047:.103,.028)
+    dummy.updateMatrix();marks.setMatrixAt(i,dummy.matrix)
+  }
+  const views=new Map()
+  return (t,p)=>{
+    for(const f of fragments){
+      let view=views.get(f)
+      const near=!journal.found.has(f.id)&&Math.hypot(f.x-p.x,f.z-p.z)<27
+      if(!near){
+        if(view)view.root.visible=false
+        continue
+      }
+      if(!view){
+        const root=new T.Group(),orb=new T.Group()
+        scene.add(root);root.add(orb)
+        root.position.set(f.x,ground(f.x,f.z),f.z)
+        const outer=mesh(orb,circle,brass),inner=mesh(orb,circle,brass)
+        outer.add(marks.clone());inner.scale.setScalar(.82)
+        const core=mesh(orb,gem,facet)
+        core.scale.set(.138,.265,.138)
+        const glow=spark(orb,1.35,0x3bdfff,.69)
+        const disc=mesh(root,flat,seal)
+        disc.rotation.x=-pi/2;disc.position.y=.044;disc.scale.setScalar(1.56)
+        view={root,orb,outer,inner,core,glow,disc}
+        views.set(f,view)
+      }
+      const {root,orb,outer,inner,core,glow,disc}=view
+      root.visible=true
+      orb.position.y=1.12+.085*Math.sin(t*2.5)
+      outer.rotation.set(.17*Math.sin(t),t*.75,.3*t)
+      inner.rotation.set(.72,t*1.1+pi/2,0)
+      core.rotation.y=t*1.76
+      glow.material.opacity=.66+.18*Math.sin(3*t)
+      disc.rotation.z=-t*.25
+    }
+  }
+}
+export function effects(hero,journal,ground,combat){
+  const swing=sword(hero,journal,combat)
   const ink=glyph(),rings=Array.from({length:6},()=>{
     const disc=mesh(scene,flat,light(blue,1,ink));disc.rotation.x=-pi/2;disc.visible=false
     return {disc,life:0}
   })
+  const pieces=starPieces(journal,ground,ink)
+  // A luminous ribbon connects a perfect dodge counter to its target.
+  const ray=mesh(scene,new T.CylinderGeometry(.014,.044,1,6),light(blue,.9))
+  ray.visible=false
+  let rayTime=0
   const flashes=Array.from({length:4},()=>{
     const glow=spark(scene,.8,0xffca75,0)
     glow.visible=false
@@ -170,6 +237,21 @@ export function effects(hero){
     return p
   }
   function trigger(type,x,y,z){
+    if(type==='counter'){
+      const start=hero.position.clone()
+      start.y+=1
+      const span=new V(x,y,z).sub(start)
+      ray.position.copy(start).addScaledVector(span,.5)
+      ray.scale.y=span.length()
+      ray.quaternion.setFromUnitVectors(up,span.normalize())
+      rayTime=.26
+      const at=new V()
+      for(let i=0;i<22;i++){
+        at.copy(start).addScaledVector(span,ray.scale.y*i/22)
+        spawn(at.x,at.y,at.z,i%3?blue:gold,.78,.45)
+      }
+      return
+    }
     if(['hurt','kill','wound'].includes(type)){
       const kill=type==='kill'
       if(type!=='hurt'){
@@ -184,19 +266,31 @@ export function effects(hero){
       }
       return
     }
-    const burst=type==='impact'
-    const color=burst?gold:type==='double'?lilac:blue
+    const reward=type==='fragment'||type==='crown'
+    const burst=type==='impact'||type==='perfect'||reward
+    const color=type==='perfect'?blue:burst?gold:type==='double'?lilac:blue
     if(!['swing','dive','dash'].includes(type)){
       const ring=rings[next++%rings.length]
       ring.life=ring.duration=burst?.58:.33
-      ring.size=burst?6.6:2.2
+      ring.size=type==='impact'&&journal.complete?8.6:reward?4:burst?6.6:2.2
       ring.disc.position.set(x,y+.063,z);ring.disc.material.color.set(color)
     }
     if(type==='swing')return
+    if(reward){
+      for(let i=0;i<46;i++){
+        const p=spawn(x,y+.78,z,i%3?gold:blue,2.25,.98)
+        p.v.y+=1.74
+      }
+      return
+    }
     const count=burst?52:11
     for(let i=0;i<count;i++)spawn(x,y+.1,z,color,burst?5:2.2,burst?.73:.4)
   }
   function update(t,dt,a){
+    rayTime=Math.max(0,rayTime-dt)
+    ray.visible=rayTime>0
+    ray.material.opacity=rayTime/.26
+    pieces(t,a)
     swing(a)
     for(const flash of flashes){
       flash.life=Math.max(0,flash.life-dt)

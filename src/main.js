@@ -3,7 +3,8 @@ import {V,pi,scene,camera,renderer,resources,render,resize,rand,halo} from './re
 import {city,animateCity,ground,open,walls,walkHeight,canWalk,support,ceiling,guardPath} from './city.js'
 import {character,animateHero,replaceHero} from './hero.js'
 import {ambience,sound,actionSound,prepareSounds} from './audio.js'
-import {Combat} from './combat.js'
+import {Journal,fragments} from './stars.js'
+import {Combat,slowDuration} from './combat.js'
 import {enemies} from './ashguard.js'
 import {effects} from './effects.js'
 import {Player} from './action.js'
@@ -15,10 +16,12 @@ const places=[
   ['東水門',41,-19,-.05,.24],['西の丘',-62,13,-pi/2,.05],
   ['王城遠望台',58,-83,-.19,.39]
 ]
+const journal=new Journal()
 const player=new Player(),world={canWalk,walkHeight,support,ceiling}
-const combat=world.combat=new Combat({ground,passable:guardPath,onCombat})
+const combat=world.combat=new Combat({journal,ground,passable:guardPath,onCombat})
 let drawEnemies,damageUntil=0
 let hero,yaw,pitch,running=false,stick=null,drag=null,jx=0,jy=0,step=0
+let rewardUntil=0,hitPause=0
 let fx,autoView=true,jumpFollow=0,shake=0
 let last=0,t=0,scale=1,elapsed=0,frames=0,resizePending=true
 const maxResolution=()=>Math.min(devicePixelRatio,1.8,Math.sqrt(2400000/(innerWidth*innerHeight)))
@@ -57,7 +60,7 @@ function moveTo(place){
   hero.position.set(x,ground(x,z),z)
   yaw=a;pitch=b;hero.rotation.y=a
   player.reset(x,z,hero.position.y,a)
-  combat.reset();damageUntil=0
+  combat.reset();damageUntil=rewardUntil=hitPause=0
   $('defeat').hidden=true;$('close').hidden=false
   jumpFollow=shake=0;autoView=true
   resetInput()
@@ -70,7 +73,11 @@ function title(x,z){
 function panel(map){
   resetInput()
   $('controls').hidden=true;$('atlas').hidden=!map;$('options').hidden=map
-  if(map)$('here').setAttribute('transform','translate('+hero.position.x+' '+hero.position.z+') rotate('+(-yaw*180/pi)+')')
+  if(map){
+    chartProgress()
+    $('here').setAttribute('transform','translate('+hero.position.x+' '+hero.position.z+') rotate('+(-yaw*180/pi)+')')
+  }
+  dialog.scrollTop=0
   if(!dialog.open)dialog.showModal()
 }
 function guide(){
@@ -114,18 +121,18 @@ function interfaceSetup(){
   $('streets').innerHTML='<path fill="#335770" d="M16 -117h12v48q0 6 -4 6t-4 6V71H8V-57q0 -6 4 -6t4 -6Z"/><path stroke="#c9b880" stroke-width="4" d="M63 -50V12"/>'+
     [-94,-52,-13,18,55].map(z=>'<rect x="'+(z<-70?14:6)+'" y="'+(z-3)+'" width="16" height="6" fill="#b99b6b"/>').join('')+
     walls.map(([x,z,w,d])=>'<rect x="'+(x-w/2)+'" y="'+(z-d/2)+'" width="'+w+'" height="'+d+'" fill="#93826677" stroke="#ead7ab" stroke-width=".25"/>').join('')+
-    '<circle cx="-4" cy="19" r="5" fill="#6299b3"/><g id="here"><circle r="6" fill="#8de7ff44"/><path d="M0 -5L3 3L0 2L-3 3Z" fill="#9ff7ff"/></g>'
+    '<circle cx="-4" cy="19" r="5" fill="#6299b3"/><g id="here"><circle r="5" fill="#dc8850" stroke="#ffdc9e" stroke-width=".6"/><path d="M0 -5L3 3L0 2L-3 3Z" fill="#ffffff" stroke="none"/></g>'
   places.forEach((place,i)=>{
     let button=document.createElement('button')
     button.textContent=place[0]
-    let [x,z]=[[-17,31],[-3,-77],[-28,-19],[20,7],[46,-34],[-73,0],[56,-75]][i]
+    let [x,z]=[[-23,35],[-6,-83],[-30,-17],[17,-1],[51,-24],[-69,14],[56,-79]][i]
     button.style.cssText='left:'+(x+102)/196*100+'%;top:'+(z+117)/188*100+'%'
     button.onclick=()=>moveTo(place);$('chart').append(button)
   })
-  $('map').onclick=()=>panel(true);$('settings').onclick=()=>panel(false)
+  $('stars').onclick=$('map').onclick=()=>panel(true);$('settings').onclick=()=>panel(false)
   $('close').onclick=()=>dialog.close()
   dialog.onclick=e=>{if(e.target===dialog&&combat.hp>0)dialog.close()}
-  $('home').onclick=()=>{ $('distance').value=5.25;moveTo(places[0]) }
+  $('home').onclick=()=>{ $('distance').value=5.25;$('distance').onchange();moveTo(places[0]) }
   $('audio').onclick=()=>{
     let enabled=$('audio').classList.toggle('active')
     $('audio').ariaLabel=enabled?'音をオフ':'音をオン';sound(enabled)
@@ -147,7 +154,16 @@ function interfaceSetup(){
       $('choose').disabled=false;e.target.value=''
     }
   }
-  $('quality').onchange=requestResize
+  for(const id of ['quality','distance','sensitivity','vibration']){
+    const node=$(id),key=id==='vibration'?'checked':'value'
+    const saved=journal.settings[id]
+    if(typeof saved===typeof node[key]&&(id!=='quality'||['auto','high','low'].includes(saved)))node[key]=saved
+    node.onchange=()=>{
+      journal.settings[id]=node[key]
+      journal.save()
+      if(id==='quality')requestResize()
+    }
+  }
   $('run').onclick=()=>{
     running=!running;$('run').classList.toggle('active',running)
     $('run').setAttribute('aria-pressed',running)
@@ -207,7 +223,16 @@ const key=(a,b)=>Number(keys.has(a)||keys.has(b))
 function onCombat(kind,g){
   const distance=Math.hypot(g.x-player.x,g.z-player.z)
   actionSound(kind,player.combo,kind==='swipe'?.58:Math.min(1,4/Math.max(1,distance)))
-  if(kind==='wound'||kind==='kill'){
+  if(kind==='perfect'){
+    journal.parries++;journal.save()
+    fx.trigger(kind,player.x,player.floor,player.z)
+  }else if(kind==='counter'){
+    fx.trigger(kind,g.x,g.floor+(g.hound?.88:1.23),g.z)
+  }else if(kind==='wound'||kind==='kill'){
+    if(kind==='kill'){
+      journal.kills++;journal.save()
+      hitPause=.055
+    }
     // Contact is on the near side of the armour, clear of the skinned mesh.
     const offset=Math.min(.5,.28/Math.max(distance,.01))
     fx.trigger(kind,g.x+(player.x-g.x)*offset,g.floor+(player.impact?.56:g.hound?.88:1.23),g.z+(player.z-g.z)*offset)
@@ -225,10 +250,69 @@ function onAction(kind,strength){
 function label(node,text){
   if(node.textContent!==text)node.textContent=text
 }
+function chartProgress(){
+  const count=journal.found.size
+  label($('gems'),count+' / '+fragments.length)
+  label($('goal'),journal.complete?'星鐘の剣  ·  急降下攻撃を強化':'青い菱形を集めると最大体力が５ずつ上昇。全７個で星鐘の剣を解放。')
+  label($('totals'),'討伐  '+journal.kills+' 体　 ·　 見切り  '+journal.parries+' 回')
+  label($('saveNote'),journal.unsaved?'このブラウザでは記録を保存できません。':'欠片と戦績はこのブラウザに自動保存されます。')
+  $('stones')?.remove()
+  const marks=fragments.map(f=>{
+    const found=journal.found.has(f.id)
+    return '<g transform="translate('+f.x+' '+f.z+')"><circle r="5.3" fill="#081928" stroke="none"/><path d="M0 -4L3 0L0 4L-3 0Z" fill="'+(found?'#665135':'#7cecff')+'" stroke="#ffe5aa" stroke-width=".7"/></g>'
+  }).join('')
+  $('here').insertAdjacentHTML('beforebegin','<g id="stones">'+marks+'</g>')
+}
+// Clockwise angle on the display, relative to camera forward (-Z at yaw zero).
+function bearing(point){
+  return Math.atan2(point.x-player.x,player.z-point.z)+yaw
+}
+function explore(){
+  let f=journal.nearest(player)
+  if(combat.hp&&journal.collect(player,f,ground)){
+    combat.maxHP=journal.maxHP
+    combat.hp=Math.min(combat.maxHP,combat.hp+5)
+    const kind=journal.complete?'crown':'fragment'
+    fx.trigger(kind,f.x,ground(f.x,f.z),f.z)
+    actionSound(kind)
+    rewardUntil=t+(journal.complete?5:2.65)
+    label($('gift'),journal.complete?'VII  ·  LUMINARIA':'星鐘の欠片　'+journal.found.size+' / 7')
+    label($('prize'),journal.complete?'星鐘の剣を解放':f.name)
+    label($('power'),journal.complete?'最大体力 ＋５　急降下攻撃を強化':'最大体力 ＋５')
+    f=journal.nearest(player)
+  }
+  label($('tally'),journal.found.size+' / 7')
+  $('bearing').toggleAttribute('hidden',!f)
+  if(f){
+    $('bearing').style.transform='rotate('+bearing(f)+'rad)'
+    label($('meters'),Math.ceil(Math.hypot(f.x-player.x,f.z-player.z))+' m')
+  }else label($('meters'),'星鐘の剣')
+}
 function updateHUD(){
   const life=Math.ceil(combat.hp)
-  $('health').style.setProperty('--life',life+'%')
-  label($('life'),life+' / 100')
+  const threat=!combat.focus&&!player.cooldown&&!player.airDash&&!player.plunge&&combat.threat(player)
+  $('dash').classList.toggle('perfect',!!threat)
+  $('evadeKey').classList.toggle('lit',!!threat)
+  $('strikeKey').classList.toggle('lit',combat.counter)
+  $('attack').classList.toggle('charged',combat.counter)
+  $('veil').hidden=$('focus').hidden=!combat.focus
+  if(combat.focus){
+    label($('timing'),combat.counter?'見切り  ·  反撃２倍':'時の余韻')
+    $('focus').style.setProperty('--remaining',combat.focus/slowDuration*100+'%')
+  }
+  let warning=false
+  for(const g of combat.guards){
+    if(!g.alert||g.evaded||(g.state!=='windup'&&g.state!=='leap'))continue
+    const angle=bearing(g)
+    if(Math.cos(angle)>.6)continue
+    warning=true
+    $('incoming').style.transform='rotate('+angle+'rad)'
+    break
+  }
+  $('incoming').hidden=!warning
+  $('reward').hidden=rewardUntil<=t
+  $('health').style.setProperty('--life',life/combat.maxHP*100+'%')
+  label($('life'),life+' / '+combat.maxHP)
   const danger=combat.guards.some(g=>g.alert)
   $('health').classList.toggle('danger',danger)
   $('hurt').classList.toggle('show',damageUntil>t)
@@ -254,10 +338,20 @@ function update(dt){
   const turn=Math.atan2(Math.sin(delta),Math.cos(delta))
   hero.rotation.y=player.facing
   animateHero(t,dt,player.travel/dt,step,T.MathUtils.clamp(turn,-1,1),player)
+  explore()
   updateHUD()
   // A low enemy directly ahead can disappear behind Vesper's shoulders.
   // Only raise the automatic view. Touch-dragged cameras remain under player control.
   if(autoView){
+    // Keep the attacker in frame after a sidestep, without steering a moving player.
+    if(combat.counter&&!move&&!drag){
+      const target=combat.target(player)
+      if(target){
+        const a=bearing(target)
+        const delta=Math.atan2(Math.sin(a),Math.cos(a))
+        yaw-=T.MathUtils.clamp(delta*(1-Math.exp(-9*dt)),-4*dt,4*dt)
+      }
+    }
     const ambush=combat.guards.some(g=>{
       if(!g.hound||(!g.alert&&g.state!=='rise'))return false
       const x=p.x-g.x,z=p.z-g.z,d=Math.hypot(x,z)
@@ -279,7 +373,7 @@ function update(dt){
   let cx=p.x+ax*span,cz=p.z+az*span
   jumpFollow=T.MathUtils.damp(jumpFollow,Math.min(1.45,player.height*.59),11,dt)
   shake*=Math.exp(-dt*17)
-  const cy=Math.max(player.floor+jumpFollow+eye-Math.sin(tilt)*boom,ground(cx,cz)+.36)+shake*Math.sin(t*107)
+  const cy=Math.max(player.floor+jumpFollow+eye-Math.sin(tilt)*boom,ground(cx,cz)+.36)+($('vibration').checked?shake*Math.sin(t*107):0)
   camera.position.set(cx,cy,cz)
   const correction=boom<4.9?Math.atan2(eye-.96,boom)-.15:0
   camera.rotation.set(pitch-correction,yaw,0,'YXZ')
@@ -299,8 +393,10 @@ function motes(p){
 }
 function frame(ms){
   const seconds=(ms-last)*.001;last=ms
-  const dt=T.MathUtils.clamp(seconds,.001,.065)
+  const frameTime=T.MathUtils.clamp(seconds,.001,.065)
+  const dt=frameTime-Math.min(frameTime,hitPause)*.82
   if(!dialog.open){
+    hitPause=Math.max(0,hitPause-frameTime)
     t+=dt
     adjustResolution(seconds)
     update(dt);motes(hero.position);animateCity(t)
@@ -312,7 +408,7 @@ try{
   prepareSounds()
   await resources();city()
   ;[hero,drawEnemies]=await Promise.all([character(),enemies()])
-  fx=effects(hero)
+  fx=effects(hero,journal,ground,combat)
   camera.layers.enable(1)
   interfaceSetup();moveTo(places[0])
   frame(performance.now())

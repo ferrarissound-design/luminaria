@@ -103,6 +103,15 @@ function take(kind,tier){
   return slot[kind]
 }
 export function actionSound(kind,tier,strength=1){
+  if(enabled&&context?.state==='running'){
+    if(kind==='perfect'){bell(880,0);bell(1318.51,.09);return}
+    if(kind==='counter'){bell(659.26,0);return}
+    if(kind==='fragment'||kind==='crown'){
+      const notes=kind==='crown'?[293.66,440,587.33,739.99,880,1174.66]:[440,659.26,880]
+      notes.forEach((hz,i)=>bell(hz,i*.14))
+      return
+    }
+  }
   if(!enabled||!bank||!context||context.state==='suspended')return
   const voice=kind==='awaken'?awakening:kind==='snarl'?snarl:null
   const index=voice?0:take(kind,tier)

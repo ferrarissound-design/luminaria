@@ -124,7 +124,7 @@ function makeView(template,hound){
       shadow.position.set(g.x,g.floor+.024,g.z)
     }
     if(!g.alert)return
-    if(g.state==='windup'){
+    if(g.state==='windup'&&!g.evaded){
       ring.visible=true
       ring.rotation.set(pi/2,g.yaw-pi/2,0,'YXZ')
       ring.position.set(g.x,g.floor+.05,g.z)
@@ -137,7 +137,7 @@ function makeView(template,hound){
     hp.scale.x=1.08*g.hp/g.maxHP
     hp.position.set((hp.scale.x-1.08)/2,0,.008).applyQuaternion(camera.quaternion).add(bar.position)
     for(const obj of [bar,hp,mark])obj.quaternion.copy(camera.quaternion)
-    mark.visible=g.state==='windup'
+    mark.visible=g.state==='windup'&&!g.evaded
     mark.position.set(g.x,g.floor+top+.29,g.z)
   }
 }

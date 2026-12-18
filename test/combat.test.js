@@ -176,3 +176,51 @@ test('a lost hound retraces its path, sinks, and can be awakened again',()=>{
   assert.equal(c.guards[0].state,'shadow')
   assert.equal(c.guards[0].hp,64)
 })
+
+test('a last-moment sidestep slows the guard and enables one ranged riposte',()=>{
+  for(const hz of [30,60,120]){
+    const {combat,player,guard,step,events}=arena(1.65)
+    combat.invincible=0
+    step(.58,hz)
+    assert.equal(combat.threat(player),guard)
+    player.heading=-Math.PI/2
+    player.press('dash')
+    step(.27,hz)
+    assert.ok(player.x>3.3)
+    assert.ok(combat.counter)
+    assert.equal(combat.target(player),guard)
+    assert.equal(guard.state,'windup')
+    player.press('attack')
+    step(.35,hz)
+    assert.equal(guard.hp,36)
+    assert.equal(combat.counter,false)
+    assert.equal(events.filter(e=>e==='perfect').length,1)
+    assert.equal(events.filter(e=>e==='counter').length,1)
+    step(1.2,hz)
+    assert.equal(combat.focus,0)
+    assert.equal(combat.hp,100)
+  }
+})
+
+test('early dashes and blocked threats cannot grant a counter',()=>{
+  const {combat,player,step}=arena(1.5)
+  step(.2)
+  combat.dodge(player)
+  assert.equal(combat.focus,0)
+  step(.35)
+  combat.world.passable=()=>false
+  combat.dodge(player)
+  assert.equal(combat.focus,0)
+})
+
+test('an evaded bite cannot land after slow motion outlasts the dash',()=>{
+  const {p,c,h,step}=den(2)
+  c.invincible=0
+  step(1.72)
+  assert.equal(h.state,'leap')
+  c.dodge(p)
+  assert.ok(c.counter)
+  step(1.8)
+  assert.equal(c.hp,100)
+  assert.equal(c.counter,false)
+})
